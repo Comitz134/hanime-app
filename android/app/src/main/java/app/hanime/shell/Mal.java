@@ -98,6 +98,15 @@ final class Mal {
         return out.toString("UTF-8");
     }
 
+    /**
+     * A query parameter, or "" when it is absent. Map.getOrDefault, which this
+     * replaces, needs Android 7 and this shell targets Android 5.0.
+     */
+    private static String orEmpty(Map<String, String> q, String key) {
+        String value = q.get(key);
+        return value == null ? "" : value;
+    }
+
     /** Query string to pairs: `+` is space, everything else percent-decoded. */
     static Map<String, String> parseQuery(String query) {
         Map<String, String> out = new HashMap<>();
@@ -129,8 +138,8 @@ final class Mal {
     static Result token(String encodedQuery) throws Exception {
         Map<String, String> q = parseQuery(encodedQuery);
 
-        String clientId = q.getOrDefault("client_id", "");
-        String grant = q.getOrDefault("grant_type", "");
+        String clientId = orEmpty(q, "client_id");
+        String grant = orEmpty(q, "grant_type");
         if (clientId.isEmpty()) return new Result(400, "{\"error\":\"client_id_required\"}");
         if (!grant.equals("authorization_code") && !grant.equals("refresh_token")) {
             return new Result(400, "{\"error\":\"unsupported_grant_type\"}");
@@ -141,9 +150,9 @@ final class Mal {
         append(form, "grant_type", grant);
 
         if (grant.equals("authorization_code")) {
-            String code = q.getOrDefault("code", "");
-            String verifier = q.getOrDefault("code_verifier", "");
-            String redirect = q.getOrDefault("redirect_uri", "");
+            String code = orEmpty(q, "code");
+            String verifier = orEmpty(q, "code_verifier");
+            String redirect = orEmpty(q, "redirect_uri");
             if (code.isEmpty() || verifier.isEmpty() || redirect.isEmpty()) {
                 return new Result(400, "{\"error\":\"code_verifier_and_redirect_required\"}");
             }
@@ -151,7 +160,7 @@ final class Mal {
             append(form, "code_verifier", verifier);
             append(form, "redirect_uri", redirect);
         } else {
-            String refresh = q.getOrDefault("refresh_token", "");
+            String refresh = orEmpty(q, "refresh_token");
             if (refresh.isEmpty()) return new Result(400, "{\"error\":\"refresh_token_required\"}");
             append(form, "refresh_token", refresh);
         }

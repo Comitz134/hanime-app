@@ -140,6 +140,7 @@ with it.
 | path | what it is |
 | --- | --- |
 | `server/` | the Node catalogue server and the web client (`client/` builds `public/index.html`) |
+| `site/` | the public website: Cloudflare Worker backend + Sites manifest for the web client (see `site/README.md`) |
 | `shell/` | the desktop app: `overrides/` is this fork's slice of NuvioDesktop, `sync.sh` fetches upstream and applies it, `install-desktop.sh` installs the result |
 | `shell-mobile/` | the phone app: `overrides/` is this fork's slice of NuvioMobile (GPL-3.0, see its `NOTICE.md`), `sync.sh` fetches upstream and applies it, `install-mobile.sh` builds and installs on a phone |
 | `android/`, `mobile/` | the retired phone clients — `android/` is frozen at 1.0.42, see its `DEPRECATED.md` |

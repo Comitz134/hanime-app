@@ -1,0 +1,90 @@
+/* ---------------------------------------------------------------------------
+   TV / ten-foot mode.
+
+   Loaded last (the build concatenates styles/ in name order), and inert until
+   tv.js sees a remote key and sets body[data-tv="true"] — so the phone layout
+   is untouched and a browser that never sees a D-pad never changes.
+
+   Two rules matter more than the rest: the focus ring has to be readable from
+   a sofa, and anything that only appears on hover has to be permanent, because
+   a remote has no hover.
+   --------------------------------------------------------------------------- */
+
+body[data-tv='true'] {
+  font-size: 20px;
+}
+
+body[data-tv='true'] .container {
+  max-width: 1700px;
+  padding: 2rem 2.5rem;
+}
+
+/* The one visible focus state, everywhere. */
+body[data-tv='true'] :focus {
+  outline: 3px solid hsl(var(--primary));
+  outline-offset: 4px;
+  box-shadow: none;
+  border-radius: 14px;
+}
+
+/* A focused card lifts and its frame brightens, so focus on a grid reads at a
+   glance and not only by the ring around it. */
+body[data-tv='true'] .card {
+  transition: transform .15s var(--ease-out-expo);
+}
+
+body[data-tv='true'] .card:focus {
+  transform: translateY(-3px) scale(1.03);
+}
+
+body[data-tv='true'] .card:focus .card-frame {
+  border-color: hsl(var(--primary) / .8);
+}
+
+body[data-tv='true'] .card:focus .card-frame img {
+  transform: scale(1.06);
+}
+
+/* Hover-only affordances become permanent. */
+body[data-tv='true'] .card .card-play {
+  opacity: 1;
+}
+
+body[data-tv='true'] .card .card-play span {
+  transform: none;
+}
+
+/* Controls a thumb could hit are small for a remote. */
+body[data-tv='true'] .icon-btn {
+  width: 3rem;
+  height: 3rem;
+}
+
+body[data-tv='true'] .nav-menu-item {
+  font-size: 1.05rem;
+  padding-block: .8rem;
+}
+
+body[data-tv='true'] .lib-tab,
+body[data-tv='true'] .chip {
+  font-size: .95rem;
+  padding-block: .6rem;
+}
+
+body[data-tv='true'] .grid {
+  gap: 1.5rem;
+}
+
+body[data-tv='true'] .card-title {
+  font-size: 1rem;
+}
+
+/* Focus must never land under the fixed nav or off the edge of a rail. */
+body[data-tv='true'] .rail {
+  scroll-padding-inline: 2.5rem;
+}
+
+body[data-tv='true'] input,
+body[data-tv='true'] select {
+  font-size: 1rem;
+}

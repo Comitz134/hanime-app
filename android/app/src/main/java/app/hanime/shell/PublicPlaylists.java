@@ -78,7 +78,7 @@ final class PublicPlaylists {
         List<JSONObject> rows = new ArrayList<>();
         if (query.isEmpty()) {
             // Browse: no query means "what is big and public".
-            scoped.sort((a, b) -> Integer.compare(size(b), size(a)));
+            java.util.Collections.sort(scoped, (a, b) -> Integer.compare(size(b), size(a)));
             for (int i = 0; i < scoped.size() && i < limit; i++) {
                 rows.add(summarize(scoped.get(i), "browse", 0, new JSONArray()));
             }
@@ -177,7 +177,11 @@ final class PublicPlaylists {
                 for (int t = 0; t < tags.length(); t++) {
                     JSONObject tag = tags.optJSONObject(t);
                     String text = tag == null ? tags.optString(t, "") : tag.optString("text", "");
-                    if (!text.isEmpty()) tagCounts.put(text, tagCounts.getOrDefault(text, 0) + 1);
+                    if (!text.isEmpty()) {
+                        // Map.getOrDefault is API 24; this is the same on 21.
+                        Integer prior = tagCounts.get(text);
+                        tagCounts.put(text, prior == null ? 1 : prior + 1);
+                    }
                 }
             }
         }
@@ -289,7 +293,7 @@ final class PublicPlaylists {
                 if (item != null) hits.add(item);
             }
         } else {
-            hits.sort((a, b) -> {
+            java.util.Collections.sort(hits, (a, b) -> {
                 int c = Integer.compare(b.optInt("_score", 0), a.optInt("_score", 0));
                 return c != 0 ? c : Long.compare(b.optLong("views", 0), a.optLong("views", 0));
             });

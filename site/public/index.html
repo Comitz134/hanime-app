@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" data-theme="white">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SEKAI</title>
+  <meta name="description" content="SEKAI — anime, manga, movies and series.">
+  <meta name="theme-color" content="#0D0D0D">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script>
+    // Apply the saved theme before first paint so the window never flashes white.
+    try {
+      var saved = JSON.parse(localStorage.getItem('sekai:web:settings:v1') || '{}');
+      if (saved && saved.theme) document.documentElement.dataset.theme = saved.theme;
+    } catch (e) { /* storage blocked: stay on the default theme */ }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#view">Skip to content</a>
+
+  <div class="app">
+    <aside class="sidebar" id="sidebar" aria-label="Primary">
+      <a class="side-logo" href="/" data-link aria-label="SEKAI home">
+        <span class="side-ico"><img src="/logo.png" alt=""></span>
+        <span class="side-label brand">SEKAI</span>
+      </a>
+
+      <nav class="side-nav">
+        <a class="side-item" data-nav="home" data-link href="/">
+          <span class="side-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></span>
+          <span class="side-label">Home</span>
+        </a>
+        <a class="side-item" data-nav="search" data-link href="/search">
+          <span class="side-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></span>
+          <span class="side-label">Search</span>
+        </a>
+        <a class="side-item" data-nav="library" data-link href="/library">
+          <span class="side-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z"/></svg></span>
+          <span class="side-label">Library</span>
+        </a>
+        <a class="side-item" data-nav="settings" data-link href="/settings">
+          <span class="side-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></span>
+          <span class="side-label">Settings</span>
+        </a>
+      </nav>
+
+      <div class="side-account" id="side-account"></div>
+    </aside>
+
+    <main class="main" id="main">
+      <div id="view" class="view" tabindex="-1"></div>
+    </main>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+
+  <noscript>
+    <div class="noscript">SEKAI needs JavaScript to load the catalog.</div>
+  </noscript>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

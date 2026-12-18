@@ -224,7 +224,12 @@ final class Anime {
         // episode ever looked at. Expired entries go first; past the cap the
         // whole cache clears, exactly as the Node version does.
         if (CACHE.size() > 500) {
-            CACHE.entrySet().removeIf(e -> e.getValue().expires <= now);
+            // Collected then removed: Collection.removeIf is API 24.
+            java.util.List<String> stale = new java.util.ArrayList<>();
+            for (java.util.Map.Entry<String, Entry> e : CACHE.entrySet()) {
+                if (e.getValue().expires <= now) stale.add(e.getKey());
+            }
+            for (String k : stale) CACHE.remove(k);
             if (CACHE.size() > 500) CACHE.clear();
         }
         CACHE.put(key, new Entry(value, now + ttlMs));

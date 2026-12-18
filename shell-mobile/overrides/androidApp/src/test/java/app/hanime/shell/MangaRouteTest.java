@@ -52,9 +52,9 @@ public class MangaRouteTest {
     private void answer(final String body) {
         Manga.transport = new Manga.Transport() {
             @Override
-            public String get(String url) {
+            public Manga.Reply get(String url) {
                 lastUrl = url;
-                return body;
+                return Manga.Reply.text(body);
             }
         };
     }
@@ -96,10 +96,11 @@ public class MangaRouteTest {
 
     @Test
     public void aSearchAsksUpstreamForTheCallersPage() throws Exception {
-        answer("{\"items\":[],\"meta\":{\"lastPage\":5}}");
+        answer("{\"data\":[],\"meta\":{\"has_more\":true}}");
         Manga.search(Manga.searchQuery(query("q=solo&page=2&limit=24&type=manhwa&genre=1")));
 
         Map<String, String> sent = sent();
+        assertTrue(lastUrl.startsWith("https://mangafire.to/api/v2/titles?"));
         assertEquals("2", sent.get("page"));
         assertEquals("24", sent.get("limit"));
         assertEquals("solo", sent.get("keyword"));
@@ -110,7 +111,7 @@ public class MangaRouteTest {
 
     @Test
     public void anUnnamedPageIsTheFirstAndAnUnnamedSizeIsTheAppsPage() throws Exception {
-        answer("{\"items\":[]}");
+        answer("{\"data\":[]}");
         Manga.search(Manga.searchQuery(query("q=x")));
         Map<String, String> sent = sent();
         assertEquals("1", sent.get("page"));
@@ -125,20 +126,20 @@ public class MangaRouteTest {
     }
 
     @Test
-    public void hasNextReadsTheLastPageTheAnswerNames() throws Exception {
-        answer("{\"items\":[],\"meta\":{\"lastPage\":5}}");
+    public void hasNextReadsHasMoreFromTheAnswer() throws Exception {
+        answer("{\"data\":[],\"meta\":{\"has_more\":true}}");
         JSONObject second = Manga.search(Manga.searchQuery(query("q=x&page=2")));
         assertEquals(2, second.getInt("page"));
         assertTrue(second.getBoolean("hasNext"));
 
-        answer("{\"items\":[],\"meta\":{\"lastPage\":2}}");
+        answer("{\"data\":[],\"meta\":{\"has_more\":false}}");
         JSONObject last = Manga.search(Manga.searchQuery(query("q=x&page=2")));
         assertFalse(last.getBoolean("hasNext"));
     }
 
     @Test
     public void searchingWithNoKeywordIsTheLatestChapterCatalogue() throws Exception {
-        answer("{\"items\":[]}");
+        answer("{\"data\":[]}");
         Manga.search(Manga.searchQuery(query("page=1")));
         Map<String, String> sent = sent();
         assertNull(sent.get("keyword"));
@@ -147,7 +148,7 @@ public class MangaRouteTest {
 
     @Test
     public void aFilterTheRouteDidNotNameDoesNotTravel() throws Exception {
-        answer("{\"items\":[]}");
+        answer("{\"data\":[]}");
         Manga.search(Manga.searchQuery(query("q=x&type=&status=&genre=")));
         Map<String, String> sent = sent();
         assertNull(sent.get("types[]"));
@@ -187,15 +188,69 @@ public class MangaRouteTest {
 
     @Test
     public void trendingAsksTheTopTitlesForTheLimitItWasGiven() throws Exception {
-        answer("{\"items\":[{\"hid\":\"ro8ro\",\"title\":\"Sip of Poison\","
-                + "\"poster\":{\"medium\":\"https://x/p.jpg\"}}]}");
+        answer("{\"data\":[{\"id\":\"ro8ro\",\"title\":\"Sip of Poison\",\"type\":\"manhwa\","
+                + "\"poster\":{\"medium\":\"https://x/p.jpg\"},\"latest_chapter\":12,"
+                + "\"rated_avg\":8.4,\"year\":2024}]}");
         JSONArray items = Manga.trending(30);
+        assertTrue(lastUrl.startsWith("https://mangafire.to/api/v2/titles/top?"));
         Map<String, String> sent = sent();
-        assertEquals("trending", sent.get("type"));
+        assertEquals("1", sent.get("page"));
         assertEquals("30", sent.get("limit"));
-        assertEquals("1", sent.get("days"));
         assertEquals(1, items.length());
-        assertEquals("Sip of Poison", items.getJSONObject(0).getString("title"));
-        assertEquals("https://x/p.jpg", items.getJSONObject(0).getString("poster"));
+        JSONObject first = items.getJSONObject(0);
+        assertEquals("ro8ro", first.getString("id"));
+        assertEquals("Sip of Poison", first.getString("title"));
+        assertEquals("https://x/p.jpg", first.getString("poster"));
+        assertEquals("12", first.getString("latestChapter"));
+        assertEquals("8.4", first.getString("rating"));
+    }
+
+    @Test
+    public void v2DetailMapsSynopsisRatingAndTags() throws Exception {
+        answer("{\"data\":{\"id\":\"ro8ro\",\"title\":\"All-Class Awakening\","
+                + "\"type\":\"manhua\",\"status\":\"releasing\",\"year\":2024,"
+                + "\"poster\":{\"medium\":\"https://x/p.jpg\"},"
+                + "\"synopsis_html\":\"<p>A <b>hunter</b> wakes.</p>\","
+                + "\"rated_avg\":8.43,\"mal_id\":12345,\"latest_chapter\":175,"
+                + "\"genres\":[{\"id\":1,\"name\":\"Action\"}],"
+                + "\"themes\":[{\"id\":2,\"name\":\"Isekai\"}],"
+                + "\"demographics\":[{\"id\":3,\"name\":\"Shounen\"}]}}");
+        JSONObject title = Manga.detail("ro8ro");
+        assertEquals("ro8ro", title.getString("id"));
+        assertEquals("A hunter wakes.", title.getString("description"));
+        assertEquals("8.43", title.getString("rating"));
+        assertEquals("12345", title.getString("malId"));
+        assertEquals("175", title.getString("latestChapter"));
+        JSONArray genres = title.getJSONArray("genres");
+        assertEquals(3, genres.length());
+        assertEquals("Action", genres.getString(0));
+        assertEquals("Isekai", genres.getString(1));
+        assertEquals("Shounen", genres.getString(2));
+    }
+
+    @Test
+    public void v2ChaptersKeepStringIdsAndDates() throws Exception {
+        answer("{\"data\":[{\"id\":\"nxnmjx6\",\"number\":175,\"name\":null,"
+                + "\"created_at\":1760000000,\"updated_at\":1760000500}],"
+                + "\"meta\":{\"page\":1,\"limit\":200,\"has_more\":false}}");
+        JSONArray chapters = Manga.chapters("ro8ro");
+        assertTrue(lastUrl.startsWith("https://mangafire.to/api/v2/titles/ro8ro/chapters?"));
+        assertEquals("nxnmjx6", chapters.getJSONObject(0).getString("id"));
+        assertEquals("175", chapters.getJSONObject(0).getString("number"));
+        assertEquals("", chapters.getJSONObject(0).getString("name"));
+        assertEquals(1760000000L, chapters.getJSONObject(0).getLong("created"));
+        assertFalse(chapters.getJSONObject(0).getString("at").isEmpty());
+    }
+
+    @Test
+    public void v2ChapterPagesLiveUnderPagesItems() throws Exception {
+        answer("{\"data\":{\"id\":\"nxnmjx6\",\"pages\":{\"items\":["
+                + "{\"url\":\"https://x/p1.jpg\",\"width\":800,\"height\":1200},"
+                + "{\"url\":\"https://x/p2.jpg\",\"width\":800,\"height\":1200}]}}}");
+        JSONArray urls = Manga.pageUrls("nxnmjx6");
+        assertTrue(lastUrl.startsWith("https://mangafire.to/api/v2/chapters/nxnmjx6"));
+        assertEquals(2, urls.length());
+        assertEquals("https://x/p1.jpg", urls.getString(0));
+        assertEquals("https://x/p2.jpg", urls.getString(1));
     }
 }

@@ -27,8 +27,17 @@ const views = $$('.view');
 document.body.dataset.view =
   (views.find((v) => v.dataset.active === 'true') ?? views[0]).dataset.view;
 
+/*
+ * The views this build still has. The 18+ areas (browse, genres, studios,
+ * playlists) are gone from the menu and their panels removed; a view name can
+ * still arrive from stored navigation history, so an unknown one lands on the
+ * opening view rather than on a page with nothing in it.
+ */
+const KNOWN_VIEWS = ['anime', 'manga', 'movies', 'library', 'settings'];
+
 function showView(name) {
-  const target = views.find((v) => v.dataset.view === name) || views[0];
+  const wanted = KNOWN_VIEWS.includes(name) ? name : 'anime';
+  const target = views.find((v) => v.dataset.view === wanted) || views[0];
   const changed = document.body.dataset.view !== target.dataset.view;
   // Recorded while the screen still holds the view being left, so back has
   // somewhere to return to. A restore calls this too, and history does not

@@ -10,6 +10,7 @@
 // list, recommended below. The player here is the same embed LunarX itself
 // plays, so what works there works here.
 
+import { animeDetails, animeSearch, animeSeasons } from './anime-catalog.js';
 import { $, embedStageHtml, esc, mountEmbedStage } from './core.js';
 import { skeletonCards, stageLoading } from './loading.js';
 import { autoAdvance } from './mal.js';
@@ -59,15 +60,13 @@ async function loadAnime(page) {
   // where they will land, at the size they will be.
   if (page > 1) grid.innerHTML = skeletonCards(12);
   try {
-    // The filters ride the query as request parameters, so AniList answers
-    // with a page of matches — never a page for this client to sift itself.
-    const params = new URLSearchParams({ q: aState.q, page: String(page) });
-    if (aState.genre) params.set('genre', aState.genre);
-    if (aState.format) params.set('format', aState.format);
-    if (aState.status) params.set('status', aState.status);
-    const res = await fetch(`/api/anime/search?${params}`);
-    if (!res.ok) throw new Error(`status ${res.status}`);
-    const data = await res.json();
+    // The filters ride the query as variables, so AniList answers with a page
+    // of matches — never a page for this client to sift itself. The catalog is
+    // read straight from AniList (see anime-catalog.js); episodes and the
+    // player stay on the backend's /api/anime routes.
+    const data = await animeSearch({
+      q: aState.q, page, genre: aState.genre, format: aState.format, status: aState.status,
+    });
     aState.page = data.page;
     aState.hasNext = !!data.hasNext;
     grid.innerHTML = (data.items ?? []).map(animeCardHtml).join('');
@@ -182,10 +181,10 @@ async function openAnime(id, ep = 1) {
   let episodes = [];
   try {
     const [d, e] = await Promise.all([
-      fetch(`/api/anime/${dState.id}`).then((r) => { if (!r.ok) throw new Error(`status ${r.status}`); return r.json(); }),
+      animeDetails(dState.id),
       fetch(`/api/anime/${dState.id}/episodes`).then((r) => { if (!r.ok) throw new Error(`status ${r.status}`); return r.json(); }),
     ]);
-    details = d.details;
+    details = d;
     episodes = e.data ?? [];
   } catch (err) {
     $('#sheet-body').innerHTML = `<p class=\"note\">Could not load this title — ${esc(err.message)}</p>`;
@@ -284,9 +283,7 @@ async function loadSeasons(id) {
   const rail = document.getElementById('season-rail');
   if (!box || !rail) return;
 
-  const res = await fetch(`/api/anime/${encodeURIComponent(id)}/seasons`);
-  if (!res.ok) throw new Error(`status ${res.status}`);
-  const body = await res.json();
+  const body = await animeSeasons(id);
   const chain = Array.isArray(body?.data) ? body.data : [];
 
   if (chain.length < 2) return;

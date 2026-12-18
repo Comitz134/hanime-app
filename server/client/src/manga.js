@@ -36,7 +36,7 @@ import { dropSpot, noteSpot, spotFor } from './manga-pos.js';
 import { isRead, markRead, setProgress } from './manga-read.js';
 import { prefs, savePrefs } from './prefs.js';
 import { isSaved, toggleSaved } from './manga-saved.js';
-import { mangaChapters, mangaDetail, mangaFilterOptions, mangaPages, mangaSearch, mangaTrending, posterFor, proxied, sourceUrl } from './manga-api.js';
+import { chapterSourceUrl, mangaChapters, mangaDetail, mangaFilterOptions, mangaPages, mangaSearch, mangaTrending, posterFor, proxied, sourceUrl } from './manga-api.js';
 import { readerSkeleton, skeletonCards } from './loading.js';
 import { closeSheet, openSheet, setSheetOrigin } from './sheet.js';
 import { shellCall, shellCan } from './shell.js';
@@ -297,6 +297,38 @@ function chapterPages(chapterId) {
   if (!slot) return [];
   return $$(`.rd-page[data-ch="${String(chapterId)}"]`, slot);
 }
+
+// A reader page that did not load. On the public website the page proxy is a
+// Cloudflare Worker, and mangafire's image CDN 403s every Worker subrequest
+// (Cloudflare's automatic Cf-Worker header), so no page can arrive there.
+// When a chapter's first page fails and nothing loaded, the strip is replaced
+// by a note that says so and hands over the same chapter on mangafire.to,
+// which loads its own pages as usual. The local Node server and the native
+// apps pass the Referer themselves and never reach this note.
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!img || img.tagName !== 'IMG' || !img.classList?.contains('rd-page')) return;
+  delete img.dataset.pending;
+  img.dataset.failed = 'true';
+  img.style.visibility = 'hidden';
+  const slot = img.closest('#rd-pages');
+  if (!slot || slot.querySelector('.rd-blocked')) return;
+  // One good page means the chapter can be read: a failed page is then a hole,
+  // not a reason to throw the whole chapter away.
+  if ([...slot.querySelectorAll('img.rd-page')].some((p) => !p.dataset.pending && !p.dataset.failed)) return;
+  const ch = dState.chapters[rState.idx];
+  const url = chapterSourceUrl(dState.hid, ch?.id ?? img.dataset.ch);
+  // A button, not an <a>: ad-guard removes every external anchor from the DOM.
+  slot.innerHTML = '<div class="rd-blocked">'
+    + '<p>MangaFire\'s image server blocks Cloudflare-hosted sites, so this chapter\'s pages cannot load here.</p>'
+    + (url ? '<button class="chip" type="button" data-rd-open="1">Read this chapter on mangafire.to</button>' : '')
+    + '</div>';
+  const open = slot.querySelector('[data-rd-open]');
+  if (open) open.onclick = () => {
+    if (shellCan('openSource')) shellCall('openSource', url);
+    else window.location.assign(url);
+  };
+}, true);
 
 /* ---- where the reader stopped --------------------------------------------
    A page and a fraction of it, written as they scroll and read again when the
@@ -1074,9 +1106,9 @@ function bindReaderControls({ go, chapter }) {
     if (here && list) list.scrollTop = Math.max(0, here.offsetTop - list.clientHeight / 2);
     $$('[data-rd-jump]', panel).forEach((b) => {
       b.onclick = () => {
-        const id = Number(b.dataset.rdJump);
+        const id = String(b.dataset.rdJump || '');
         hideUi();
-        if (id && id !== Number(chapter.id)) openChapter(id);
+        if (id && id !== String(chapter.id)) openChapter(id);
       };
     });
   };
@@ -1108,7 +1140,7 @@ function bindReaderControls({ go, chapter }) {
         answer was only slow.</p>
       <div class="rd-choice-row">
         <button class="chip" type="button" data-rd-reload="1">Reload this chapter</button>
-        ${shellCan('openSource') ? '<button class="chip" type="button" data-rd-source="1">Open on mangafire</button>' : ''}
+        <button class="chip" type="button" data-rd-source="1">Open on mangafire</button>
       </div>`);
     $('[data-rd-reload]', panel).onclick = async () => {
       hideUi();
@@ -1127,7 +1159,12 @@ function bindReaderControls({ go, chapter }) {
       }
     };
     const src = $('[data-rd-source]', panel);
-    if (src) src.onclick = () => shellCall('openSource', sourceUrl(dState.hid));
+    if (src) src.onclick = () => {
+      const ch = dState.chapters[rState.idx];
+      const url = chapterSourceUrl(dState.hid, ch?.id);
+      if (shellCan('openSource')) shellCall('openSource', url);
+      else if (url) window.location.assign(url);
+    };
   };
 
   const actions = {
@@ -1511,7 +1548,7 @@ function renderChapterList() {
     const label = `Chapter ${esc(String(c.number))}${read ? ', already read' : ''}`
       + (c.name ? ` — ${esc(c.name)}` : '');
     return `
-    <button class="ch-card" type="button" data-mfch="${Number(c.id)}"${read ? ' data-read="true"' : ''}
+    <button class="ch-card" type="button" data-mfch="${esc(String(c.id))}"${read ? ' data-read="true"' : ''}
       aria-label="${label}"${read ? ' title="Already read"' : ''}>
       <span class="ch-num${read ? ' ch-num--read' : ''}">Ch. ${esc(String(c.number))}</span>
       <span class="ch-title">${esc(c.name || '')}</span>
@@ -1540,14 +1577,14 @@ async function openManga(hid, chapter) {
     dState.detail = detail;
     dState.chapters = chapters;
     if (chapter !== undefined && chapter !== null && chapter !== '') {
-      const idx = chapters.findIndex((c) => Number(c.id) === Number(chapter));
-      if (idx >= 0) { await openChapter(Number(chapter)); return; }
+      const idx = chapters.findIndex((c) => String(c.id) === String(chapter));
+      if (idx >= 0) { await openChapter(String(chapter)); return; }
       // The remembered chapter is gone from upstream (a re-upload, a removed
       // scanlation). Falling back to the title page beats the spinner this
       // used to leave behind. A chapter *number* still finds its chapter, so
       // a rail that only kept the number is not stranded either.
       const byNumber = chapters.findIndex((c) => Number(c.number) === Number(chapter));
-      if (byNumber >= 0) { await openChapter(Number(chapters[byNumber].id)); return; }
+      if (byNumber >= 0) { await openChapter(String(chapters[byNumber].id)); return; }
     }
     renderDetail();
   } catch (e) {
@@ -1558,7 +1595,7 @@ async function openManga(hid, chapter) {
 /* ---------------------------------------------------------------- reader */
 
 async function openChapter(chId) {
-  const idx = dState.chapters.findIndex((c) => Number(c.id) === Number(chId));
+  const idx = dState.chapters.findIndex((c) => String(c.id) === String(chId));
   if (idx < 0) return;
   // The chapter replaces the title page, and back has to be able to return
   // to it — so the step is recorded before anything on screen changes.
@@ -1668,7 +1705,7 @@ async function renderReader() {
   const go = (delta) => {
     saveReadSpot();   // the chapter being left keeps where the reader got to
     const next = dState.chapters[stepIndex(dState.chapters, rState.idx, delta)];
-    if (next) openChapter(Number(next.id));
+    if (next) openChapter(String(next.id));
   };
   $('#rd-prev-b').onclick = () => go(1);
   $('#rd-next-b').onclick = () => go(-1);
@@ -1793,7 +1830,7 @@ document.addEventListener('click', (e) => {
   const card = e.target.closest('[data-manga]');
   if (card) { e.preventDefault(); openManga(card.dataset.manga); return; }
   const ch = e.target.closest('[data-mfch]');
-  if (ch && dState.hid) { e.preventDefault(); openChapter(Number(ch.dataset.mfch)); return; }
+  if (ch && dState.hid) { e.preventDefault(); openChapter(String(ch.dataset.mfch)); return; }
 
   // Keep it: the sheet's own record of the title is what the shelf draws, so
   // the card it makes is the same card the grid makes.
@@ -1849,7 +1886,7 @@ document.addEventListener('click', (e) => {
   // so the URL is asked for through the bridge, which answers only for the
   // source hosts and loads it in the app's own window (MainActivity.openSource,
   // MangaSource). A plain browser has no bridge and is handed the URL the
-  // usual way.
+  // usual way (ad-guard blocks external anchors and window.open).
   const source = e.target.closest('[data-mangasrc]');
   if (source) {
     e.preventDefault();

@@ -42,3 +42,5 @@ import './movies.js';
 import './mal-library.js';
 import './wiring.js';
 import './boot.js';
+// Last, and only registering listeners: remote-key handling for the TV build.
+import './tv.js';

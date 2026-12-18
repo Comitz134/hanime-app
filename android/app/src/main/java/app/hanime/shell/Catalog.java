@@ -173,7 +173,8 @@ final class Catalog {
 
         // `orderBy` is only defaulted above; the comparator needs a final key.
         final String sortKey = orderBy;
-        rows.sort((a, b) -> compare(a.opt(sortKey), b.opt(sortKey), desc));
+        // Collections.sort, not List.sort: the latter arrived in Android 7 (API 24).
+        java.util.Collections.sort(rows, (a, b) -> compare(a.opt(sortKey), b.opt(sortKey), desc));
 
         int total = rows.size();
         int start = page * perPage;
@@ -218,7 +219,8 @@ final class Catalog {
             for (int t = 0; t < vt.length(); t++) {
                 String tag = vt.optString(t, "");
                 if (tag.isEmpty()) continue;
-                counts.put(tag, counts.getOrDefault(tag, 0) + 1);
+                // Map.getOrDefault is API 24; bump() is the same thing on 21.
+                bump(counts, tag);
             }
         }
         return histogram(counts);
@@ -232,9 +234,15 @@ final class Catalog {
             JSONObject v = items.optJSONObject(i);
             String brand = v == null ? "" : v.optString("brand", "");
             if (brand.isEmpty()) continue;
-            counts.put(brand, counts.getOrDefault(brand, 0) + 1);
+            bump(counts, brand);
         }
         return histogram(counts);
+    }
+
+    /** counts[k] += 1 without Map.getOrDefault, which needs Android 7. */
+    private static void bump(Map<String, Integer> counts, String key) {
+        Integer prior = counts.get(key);
+        counts.put(key, prior == null ? 1 : prior + 1);
     }
 
     private static String histogram(Map<String, Integer> counts) throws Exception {
@@ -243,7 +251,7 @@ final class Catalog {
         TreeSet<String> names = new TreeSet<>();
         names.addAll(counts.keySet());
         List<String> ordered = new ArrayList<>(names);
-        ordered.sort((a, b) -> {
+        java.util.Collections.sort(ordered, (a, b) -> {
             int c = Integer.compare(counts.get(b), counts.get(a));
             return c != 0 ? c : a.compareTo(b);
         });

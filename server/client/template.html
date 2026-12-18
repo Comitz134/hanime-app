@@ -90,14 +90,6 @@
           <path d="M3 9.5h4.5M3 14.5h4.5M16.5 9.5H21M16.5 14.5H21"/>
         </svg>
       </button>
-      <button class="icon-btn nav-link" type="button" data-go="browse"
-              aria-label="18+ · hanime" title="18+ · hanime">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <rect x="2.5" y="5.5" width="19" height="13" rx="4"/>
-          <text x="12" y="15.2" text-anchor="middle" font-size="8.2" font-weight="700"
-                fill="currentColor" stroke="none">18+</text>
-        </svg>
-      </button>
     </div>
 
     <!-- The pill turns into the search field, in place: the buttons step aside
@@ -132,9 +124,9 @@
       </button>
     </div>
 
-    <!-- One menu: where to go. Two areas: normal anime up top, and everything
-         from hanime.tv behind an explicit 18+ label — the reader picks one or
-         the other, and the label says which is which before anything opens.
+    <!-- One menu: where to go. Anime, Manga and Movies & Series — the 18+
+         (hanime.tv) area is not part of this build any more, so it has no
+         entries here and nothing in the page reaches it.
          How the app looks, and keeping it up to date, belong to the Settings
          view at the bottom rather than to this popover. -->
     <div class="nav-menu" id="nav-menu" hidden>
@@ -149,19 +141,6 @@
         </button>
         <div class="nav-menu-label">Movies &amp; Series</div>
         <button class="nav-menu-item nav-link" type="button" data-go="movies">Movies &amp; Series
-          <svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m5 13 4.5 4.5L19 7"/></svg>
-        </button>
-        <div class="nav-menu-label">18+ · hanime</div>
-        <button class="nav-menu-item nav-link" type="button" data-go="browse">Browse
-          <svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m5 13 4.5 4.5L19 7"/></svg>
-        </button>
-        <button class="nav-menu-item nav-link" type="button" data-go="genres">Genres
-          <svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m5 13 4.5 4.5L19 7"/></svg>
-        </button>
-        <button class="nav-menu-item nav-link" type="button" data-go="studios">Studios
-          <svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m5 13 4.5 4.5L19 7"/></svg>
-        </button>
-        <button class="nav-menu-item nav-link" type="button" data-go="playlists">Playlists
           <svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m5 13 4.5 4.5L19 7"/></svg>
         </button>
         <button class="nav-menu-item nav-link" type="button" data-go="library">Library
@@ -616,7 +595,6 @@
         <div class="lib-tabs" role="tablist" aria-label="Library shelves">
           <button class="lib-tab" type="button" role="tab" data-lib-tab="anime" aria-selected="true">Anime</button>
           <button class="lib-tab" type="button" role="tab" data-lib-tab="manga" aria-selected="false">Manga</button>
-          <button class="lib-tab" type="button" role="tab" data-lib-tab="adult" aria-selected="false">18+</button>
         </div>
 
         <div class="lib-panel" data-lib-panel="anime" role="tabpanel" aria-label="Anime">
@@ -697,86 +675,7 @@
           <div class="grid" id="mal-manga-grid"></div>
         </div>
 
-        <div class="lib-panel" data-lib-panel="adult" role="tabpanel" aria-label="18+" hidden>
-        <div class="sec-head">
-          <div class="sec-head-l">
-            <h2>18+</h2>
-            <span class="sec-count" id="lib-count">…</span>
-          </div>
-        </div>
-
-        <label class="search-shell" id="lib-search-shell" style="max-width:28rem">
-          <svg class="lead" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>
-          </svg>
-          <input id="lib-q" type="search" inputmode="search" placeholder="Filter favorites and history by name…" autocomplete="off">
-          <button class="search-clear" id="lib-clear" type="button" aria-label="Clear">&times;</button>
-        </label>
-
-        <div class="lib-tools">
-          <button class="chip" id="lib-export" type="button">Export library</button>
-          <button class="chip" id="lib-import" type="button">Import library</button>
-        </div>
-
-        <p class="note" id="lib-msg" hidden></p>
-        <p class="note" id="lib-warn" hidden></p>
-
-        <div class="sec-head">
-          <div class="sec-head-l">
-            <h2>Hentai</h2>
-            <span class="sec-count" id="mal-adult-count">…</span>
-          </div>
-          <div class="sec-tools">
-            <select class="filter-select sort-select" data-sort-for="mal-adult"
-                    aria-label="Order of the 18+ shelf"></select>
-            <button class="chip" type="button" data-mal-refresh hidden>Refresh</button>
-          </div>
-        </div>
-        <p class="note" id="mal-adult-note" hidden></p>
-        <div class="grid" id="mal-adult-grid"></div>
-
-        <div class="sec-head" id="cont-head" style="margin-top:1.75rem">
-          <div class="sec-head-l">
-            <h2>Continue watching</h2>
-            <span class="sec-count" id="cont-count">0</span>
-          </div>
-          <div class="sec-tools">
-            <select class="filter-select sort-select" data-sort-for="cont"
-                    aria-label="Order of continue watching"></select>
-          </div>
-        </div>
-        <div class="rail" id="cont-rail"></div>
-        <p class="note" id="cont-note" hidden></p>
-
-        <div class="sec-head" style="margin-top:1.75rem">
-          <div class="sec-head-l">
-            <h2>Favorites</h2>
-            <span class="sec-count" id="fav-count">0</span>
-          </div>
-          <div class="sec-tools">
-            <select class="filter-select sort-select" data-sort-for="fav"
-                    aria-label="Order of favorites"></select>
-          </div>
-        </div>
-        <div class="grid" id="fav-grid"></div>
-        <p class="note" id="fav-note" hidden></p>
-
-        <div class="divider"></div>
-
-        <div class="sec-head">
-          <div class="sec-head-l">
-            <h2>History</h2>
-            <span class="sec-count" id="hist-count">0</span>
-          </div>
-          <div class="sec-tools">
-            <select class="filter-select sort-select" data-sort-for="hist"
-                    aria-label="Order of history"></select>
-            <button class="chip" id="hist-clear" type="button" hidden>Clear history</button>
-          </div>
-        </div>
-        <div class="grid" id="hist-grid"></div>
-        <p class="note" id="hist-note" hidden></p>
-        </div>
+        
       </section>
 
     </div>
@@ -879,7 +778,7 @@
         <div class="settings-card" id="mal-card">
           <div class="settings-card-head">
             <h3>MyAnimeList</h3>
-            <p class="settings-hint">One list across the anime area, the 18+ shelf and manga — status, score and progress write straight to your MAL account.</p>
+            <p class="settings-hint">One list across the anime and manga areas — status, score and progress write straight to your MAL account.</p>
           </div>
           <div class="settings-card-body">
             <div class="settings-row"><span>Account</span><span class="settings-val" id="mal-user">…</span></div>

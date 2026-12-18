@@ -11,15 +11,11 @@ import { signedIn } from './account.js';
 import { syncAccount } from './account-sync.js';
 import { ensureAnime, openAnime } from './anime.js';
 import { handleMalCallback } from './mal.js';
-import { loadBrands, loadFeatured, loadGrid, loadTags } from './data.js';
 import { openManga } from './manga.js';
 import { openShow } from './movies.js';
 import { restoreLibTab } from './mal-library.js';
 import { renderRails, setOpener } from './activity.js';
-import { loadOwnIndex } from './pl-hits.js';
-import { loadSession } from './playlists.js';
 import { renderLibrary } from './positions.js';
-import { wirePublicPlaylists } from './public-playlists.js';
 import { makeDraggable } from './rails.js';
 import { fillSettings } from './settings.js';
 import { fillSorts } from './sorts.js';
@@ -94,24 +90,15 @@ $$('.rail').forEach(makeDraggable);
   try {
     // The anime shelf is the opening view, so it is asked for here rather
     // than waiting for a menu click that will never come. Its own loader
-    // answers a failure in place, so it can share the gate without taking
-    // the 18+ catalog down with it.
-    await Promise.all([loadTags(), loadBrands(), loadFeatured(), ensureAnime()]);
-    await loadGrid();
+    // answers a failure in place. The 18+ catalogue's tags, brands, featured
+    // rail and grid are not requested at all — that area is gone.
+    await ensureAnime();
   } catch (e) {
     $('#grid').innerHTML = `<p class="note">Could not reach the proxy — ${esc(e.message)}</p>`;
   } finally {
     // Whatever happened, the page behind the veil is now the page to show.
     dropVeil();
   }
-
-  // The account's own playlists are fetched once, for name search later; a
-  // device with no account simply answers with an empty list.
-  loadOwnIndex().catch(() => {});
-
-  // Playlists are independent of the catalog: a failure here must not blank the grid.
-  wirePublicPlaylists();
-  loadSession().catch(() => {});
 
   showView('anime');
   renderLibrary();

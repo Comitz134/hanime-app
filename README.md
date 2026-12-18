@@ -9,6 +9,9 @@ never to the site.
   addon protocol (`server/src/addon.mjs`), which is what the desktop shell eats.
 - **`server/public/`** — a web client the server serves itself. Installable as a
   PWA on a phone, so you can use the whole thing today without a toolchain.
+- **`site/`** — the public website: that same web client on Cloudflare Workers
+  (Freebuff Sites), with a Worker that answers the API routes it uses. See
+  [`site/README.md`](site/README.md).
 - **`android/`** — the **retired** phone app (1.0.42): a Java WebView shell
   around the same server, with a device library per area and an in-app player.
   It is deprecated and unsupported; its successor is `shell-mobile/`, which

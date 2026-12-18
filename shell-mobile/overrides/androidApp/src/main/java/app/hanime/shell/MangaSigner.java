@@ -5,6 +5,7 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 import android.util.Log;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -22,18 +23,19 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Runs mangafire.to's signing bundle in a WebView and answers `vrf` requests.
+ * Runs mangafire.to's signing chunk in a WebView: it signs requests and
+ * decrypts their encrypted answers.
  *
- * Their API signs every listing request — search, a title, its chapters, a
- * chapter's pages — with a token minted from the request's path and canonical
- * query. The bundle that mints it decodes itself against `navigator.appCodeName`
- * and does not run outside a browser, so Android's WebView is the only thing in
- * this process that can run it, exactly as shipped. The same arrangement as
- * [Signer] next door: ours to load, theirs to execute.
+ * Their API v2 signs every listing request with a `vrf` token (minted from
+ * the path and canonical query) and answers an encrypted body (`X-Enc: 1`,
+ * application/octet-stream). Both live in the bundle their own site ships
+ * (the polyfill chunk), which decodes itself against browser globals and does
+ * not run outside a browser, so Android's WebView is the only thing in this
+ * process that can run it, exactly as shipped.
  *
- * Nothing here talks to their API. A request for a signature goes in, and
- * `{ qs, vrf }` comes out — the query string that was signed along with its
- * token, because the two have to be built from the same object.
+ * Nothing here talks to their API. The page takes a path and parameters and
+ * hands back the signed URL; it takes an encrypted body and its headers and
+ * hands back the decrypted JSON text.
  */
 @SuppressLint("SetJavaScriptEnabled")
 final class MangaSigner {
@@ -41,7 +43,8 @@ final class MangaSigner {
     private static final String TAG = "ShellManga";
     private static final long DEFAULT_TIMEOUT_MS = 6_000;
     private static final long POLL_MS = 60;
-    private static final int POLLS = 80;
+    private static final int SIGN_POLLS = 80;
+    private static final int DECODE_POLLS = 140;
 
     /**
      * The bundle reads the page it runs on, so the page is served from their own
@@ -141,7 +144,7 @@ final class MangaSigner {
         }
     }
 
-    /** Wait for the bundle to register its interceptor, or give up. */
+    /** Wait for the signer chunk to finish loading, or give up. */
     boolean awaitReady(long timeoutMs) {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
@@ -158,27 +161,21 @@ final class MangaSigner {
     }
 
     /**
-     * Sign one request. Returns `{query, token}` — the query string that was
-     * signed and the `vrf` for it — or null when the bundle had nothing to give.
+     * Sign one request. Returns the signed absolute URL (carrying its `vrf`
+     * token and all parameters) or null when the page had nothing to give.
      *
      * Safe to call from any thread, and safe to call while another call is
      * waiting: the page answers each request under its own id, so two calls in
-     * flight at once cannot be handed the same token. They used to be - a title
-     * page asks for the title and its chapters together, and the shared slot
-     * gave both the token minted last, which upstream refused as 403.
+     * flight at once cannot be handed the same answer.
      */
-    String[] sign(String path, String paramsJson) {
-        String quotedPath = JSONObject.quote(path);
-        String quotedParams = JSONObject.quote(paramsJson);
-
-        // The interceptor may answer on a later turn of the event loop, so the
-        // page parks its answer under the id it returned and this polls for it.
-        String[] fired = evaluate("(function(){return String(window.__mfSign(" + quotedPath + ","
-                + quotedParams + "));})()", DEFAULT_TIMEOUT_MS);
+    String sign(String path, String paramsJson) {
+        String expression = "(function(){return String(window.__mfSign("
+                + JSONObject.quote(path) + "," + JSONObject.quote(paramsJson) + "));})()";
+        String[] fired = evaluate(expression, DEFAULT_TIMEOUT_MS);
         if (fired == null) return null;
         String id = fired[0];
 
-        for (int i = 0; i < POLLS; i++) {
+        for (int i = 0; i < SIGN_POLLS; i++) {
             String[] value = evaluate(
                     "(function(){var v=window.__mfResultFor(" + JSONObject.quote(id) + ");"
                             + "return v===undefined||v===null?null:v;})()",
@@ -186,30 +183,70 @@ final class MangaSigner {
             if (value != null && value[0] != null && !value[0].isEmpty()) {
                 try {
                     JSONObject body = new JSONObject(value[0]);
-                    if (body.optString("vrf", "").isEmpty()) {
+                    String url = body.optString("url", "");
+                    if (url.isEmpty()) {
                         Log.w(TAG, "unsigned " + path + ": " + body.optString("why", "?")
                                 + " " + body.optString("debug", ""));
+                        return null;
                     }
-                    return new String[]{body.optString("qs", ""), body.optString("vrf", "")};
+                    return url;
                 } catch (Exception e) {
                     Log.w(TAG, "signer answered something unreadable", e);
                     return null;
                 }
             }
-            try {
-                Thread.sleep(POLL_MS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return null;
-            }
+            if (!pause()) return null;
         }
-        Log.w(TAG, "signer did not answer within " + (POLLS * POLL_MS) + "ms");
-        String[] value = evaluate(
-                "(function(){return window.__mfDiag===undefined?'no diag':window.__mfDiag;})()",
-                2_000);
-        Log.w(TAG, "unsigned " + path + " — the page did not answer; it says: "
-                + (value == null || value[0] == null ? "nothing" : value[0]));
+        Log.w(TAG, "signer did not answer within " + (SIGN_POLLS * POLL_MS) + "ms");
+        logDiag("unsigned " + path);
         return null;
+    }
+
+    /**
+     * Decrypt one encrypted answer through the page's `readProtectedBody`.
+     * Returns the decrypted JSON text, or null when it could not be decoded.
+     */
+    String decode(byte[] body, String headersJson, String url) {
+        if (body == null || body.length == 0) return null;
+        String base64 = Base64.encodeToString(body, Base64.NO_WRAP);
+        String expression = "(function(){return String(window.__mfDecode("
+                + JSONObject.quote(base64) + "," + JSONObject.quote(headersJson) + ","
+                + JSONObject.quote(url) + "));})()";
+        String[] fired = evaluate(expression, DEFAULT_TIMEOUT_MS);
+        if (fired == null) return null;
+        String id = fired[0];
+
+        for (int i = 0; i < DECODE_POLLS; i++) {
+            String[] value = evaluate(
+                    "(function(){var v=window.__mfDecodedFor(" + JSONObject.quote(id) + ");"
+                            + "return v===undefined||v===null?null:v;})()",
+                    2_000);
+            if (value != null && value[0] != null && !value[0].isEmpty()) {
+                return value[0];
+            }
+            if (!pause()) return null;
+        }
+        Log.w(TAG, "decoder did not answer within " + (DECODE_POLLS * POLL_MS) + "ms");
+        logDiag("could not decode an answer");
+        return null;
+    }
+
+    private static boolean pause() {
+        try {
+            Thread.sleep(POLL_MS);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private void logDiag(String what) {
+        String[] value = evaluate(
+                "(function(){return window.__mfDiag===undefined?'no diag':String(window.__mfDiag);})()",
+                2_000);
+        Log.w(TAG, what + " — the page says: "
+                + (value == null || value[0] == null ? "nothing" : value[0]));
     }
 
     private String[] evaluate(String expression, long timeoutMs) {

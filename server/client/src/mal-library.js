@@ -18,6 +18,7 @@
 // detail sheets' `.mal-slot`, through mal.js. These shelves only read.
 
 import { api, ago, esc } from './core.js';
+import { animeSearch } from './anime-catalog.js';
 import { openAnime } from './anime.js';
 import { configured, linked, malCache, malLists } from './mal.js';
 import { openManga } from './manga.js';
@@ -46,10 +47,12 @@ const OPEN_KEY = 'mal.open';
 
 /* ------------------------------------------------------------------ panels */
 
+// The 18+ shelf is gone with the catalogue it belonged to: this build's
+// Library is the account's anime and manga lists, and adult entries are left
+// out of both rather than shelved in a third tab.
 const PANELS = {
   anime: { grid: 'mal-anime-grid', note: 'mal-anime-note', count: 'mal-anime-count' },
   manga: { grid: 'mal-manga-grid', note: 'mal-manga-note', count: 'mal-manga-count' },
-  adult: { grid: 'mal-adult-grid', note: 'mal-adult-note', count: 'mal-adult-count' },
 };
 const TABS = Object.keys(PANELS);
 /** The media kinds a card can belong to — the areas, not the shelves. */
@@ -92,8 +95,7 @@ function entriesFor(shelf, lists) {
   const anime = lists?.anime ?? [];
   const manga = lists?.manga ?? [];
   const pick = shelf === 'anime' ? anime.filter((e) => !e.adult)
-    : shelf === 'manga' ? manga
-      : [...anime.filter((e) => e.adult), ...manga.filter((e) => e.adult)];
+    : manga.filter((e) => !e.adult);
   return sorted(`mal-${shelf}`, pick);
 }
 
@@ -253,10 +255,8 @@ function bestMatch(items, title, nameOf, idOf) {
 
 async function resolveTarget(kind, title) {
   if (kind === 'anime') {
-    const res = await fetch(`/api/anime/search?q=${encodeURIComponent(title)}`);
-    if (!res.ok) throw new Error(`the anime catalog answered ${res.status}`);
-    const items = (await res.json()).items ?? [];
-    return bestMatch(items, title, (i) => i.title, (i) => i.id);
+    const body = await animeSearch({ q: title });
+    return bestMatch(body.items ?? [], title, (i) => i.title, (i) => i.id);
   }
   if (kind === 'manga') {
     const body = await mangaSearch({ q: title, limit: 8 });

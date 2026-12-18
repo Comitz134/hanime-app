@@ -58,6 +58,10 @@ function libMatches(e) {
 }
 
 function renderLibrary() {
+  // This device's favorites and history were the 18+ catalogue's titles, and
+  // the panel that drew them was removed with that area — the page no longer
+  // has the elements below, so there is nothing to draw.
+  if (!$('#lib-count')) return;
   const needle = libQuery.trim();
   // Each list is filtered and then put in the order its own control asks for:
   // a favorite filed last year and one filed tonight are not the same thing.

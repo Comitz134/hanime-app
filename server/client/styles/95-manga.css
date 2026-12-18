@@ -139,6 +139,21 @@
   display: block; width: 100%; height: auto; margin: 0;
   background: hsl(var(--muted) / .12);
 }
+/* Why a chapter has no pages on the public website: mangafire's image CDN
+   refuses Cloudflare Worker subrequests, so the strip is replaced once by this
+   note and a link to the same chapter on mangafire.to. Margin auto centres it
+   in the strip layout and in the full-height single/double layouts alike. */
+.rd-blocked {
+  margin: auto; max-width: 32rem; padding: 2rem 1.25rem;
+  display: grid; justify-items: center; gap: .875rem;
+  text-align: center; font-size: .875rem; line-height: 1.5;
+  color: hsl(var(--muted-foreground));
+}
+.rd-blocked p { margin: 0; }
+.rd-blocked .chip {
+  background: hsl(var(--primary)); border-color: transparent;
+  color: hsl(var(--primary-foreground)); font-weight: 600; text-decoration: none;
+}
 /* "Fit page": the whole of a page inside the screen instead of the width it
    was drawn at. A spread or a two-page scan is the reason it exists, and a
    tall strip of it is what scrolling is for. */

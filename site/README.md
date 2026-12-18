@@ -1,0 +1,126 @@
+# SEKAI website
+
+The public SEKAI website, with the same look as the desktop SEKAI app
+(NuvioDesktop: dark theme, hover-expanding icon rail, hero carousel, poster
+shelves, desktop title pages, stream picker, theme cards). It is its own small
+front end in `site/public/`, separate from the old web client
+(`server/public/index.html`), the desktop app and the phone app.
+
+Hosted with Freebuff Sites. There is no Node server behind it: Sites serves the
+static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
+
+- Preview: https://sekai-v0ij29-preview.freebuff.site
+- Production: https://sekai-v0ij29.freebuff.site (not published yet; needs the user's OK)
+- Site id: `a7c41f6e-2b8d-4e9a-9c53-6d1f0b2e7a44` (`site.json`)
+
+## Files
+
+| file | what it is |
+| --- | --- |
+| `worker.js` | zero-dependency Worker: `/api/anime/*` (LunarX episodes/player), `/api/fmovies/*` (TMDB + cinehd doors), `/api/manga/page` (image proxy), `/api/mal/token` and `/api/mal/v2/*`; stubs for routes the site does not have; everything else goes to `env.ASSETS` |
+| `manifest.json` | Sites deploy manifest: `worker.js` as an ES module, assets from `public`, SPA fallback |
+| `public/index.html` | site shell: icon rail, `#side-account` profile chip, `#view`, modal and toast roots, theme boot script |
+| `public/style.css` | desktop look: tokens, 12 `[data-theme]` palettes, hero, shelves, detail pages, modals/player, account card and profile chips, chapter read marks, mobile bottom bar (≤760px) |
+| `public/fonts/` | JetBrains Sans (regular, semibold, bold) |
+| `public/js/app.js` | History API router: `/`, `/search`, `/library`, `/settings`, `/anime/:id`, `/movies/:type/:slug`, `/manga/:hid`; sidebar account chip and profile picker modal |
+| `public/js/store.js` | localStorage per profile: library (`sekai:web:library:v1`, profile N>1 at `…:v1:pN`), history, manga reading progress, settings, searches; merge helpers for account sync |
+| `public/js/account.js` | SEKAI account session (Supabase auth, same project and publishable key as the apps), profiles, plain error text |
+| `public/js/account-model.js` | pure translation between site records and the account's rows (library, watch progress, history) and the merge rules |
+| `public/js/account-sync.js` | pull/merge/push on sign-in, profile switch and every change; manga shelf in the profile settings blob |
+| `public/js/api.js` | AniList queries (browser), Worker calls for LunarX/fmovies, re-exports MangaFire v2 |
+| `public/js/ui.js`, `player.js` | cards, shelves, skeletons, toasts, modals, stream picker, full-screen embed player, reader |
+| `public/js/home.js`, `search.js`, `library.js`, `settings.js`, `anime.js`, `movies.js`, `manga.js` | page views |
+| `public/js/manga-api.js`, `mangafire-polyfill.js` | vendored MangaFire v2 client (copy of the old web client's) |
+
+## Look
+
+Derived from the NuvioDesktop source at commit `bc4566a5c474f5f90c6dc40062723f37f823c59e`:
+the default White palette (bg `#0D0D0D`, surface `#1A1A1A`, card `#222222`,
+accent `#F5F5F5`, on-accent `#111111`, text `#F5F7F8`, muted `#969CA3`,
+border `#252A2A`) and the other 11 palettes from `ThemeColors.kt` (gold, jade,
+rose_gold, arctic_blue, graphite, crimson, ocean, violet, emerald, amber, rose).
+Settings stores the picked theme; an inline script applies it before first paint.
+
+Pages: Home (hero carousel, Continue Watching, Continue Reading, Trending /
+Popular / Top Rated Anime, Movies, TV Series, Manga), Search (recent searches,
+Discover chips with sort, grouped result shelves, Load more), Library (Continue
+Watching, Continue Reading, History, Recently watched, Saved grid with kind
+filter), Settings (Account and profiles, themes, clear search history, clear
+watch history, clear library, About), and title pages for anime, movies, TV
+series and manga.
+
+## Account, profiles and sync
+
+Signed out, everything stays in this browser. Signed in (Settings → Account),
+the site uses the same SEKAI account as the desktop app and the phone app:
+
+- **Sign in / create account** with email and password against the shared
+  Supabase project (public URL and publishable key only; row-level security
+  scopes every row to the account). The session is kept in localStorage
+  (`sekai:web:account:v1`) and renewed before it expires.
+- **Profiles**: up to 4 per account, the same list the apps show
+  (`sync_pull_profiles` / `sync_push_profiles`, authoritative). Creating or
+  picking a profile in the sidebar chip or Settings switches the local library
+  key: profile 1 keeps `sekai:web:library:v1`, profile N>1 uses
+  `sekai:web:library:v1:pN`.
+- **Synced per profile**, using the apps' own RPCs:
+  - saved titles (`sync_*_library`): anime `ha:an:<id>` (series),
+    TV `ha:ft:<slug>` (series), films `ha:fm:<slug>` (movie);
+  - watching (`sync_*_watch_progress`): a film is keyed by its id, an episode
+    by `<content_id>_s<season>e<episode>`. An embed player cannot report a
+    second, so the site writes the opening (`position: 1000`, `duration: 0`) —
+    the same row the phone writes. A real position from the desktop is pulled
+    and shown, and is never written over by the site's opening;
+  - history (`sync_*_history`, `sync_clear_history`): titles opened on the site
+    are pushed; openings from other clients appear in the History shelf;
+  - manga shelf: the account's profile settings blob for platform `mobile`
+    (`sync_pull_profile_settings_blob` / `sync_push_profile_settings_blob`,
+    three arguments — the project rejects the four-argument form with
+    PGRST202), field `features.manga_library`, a JSON string of
+    `{id,title,poster,chapter,number,page,at,read,mal,chapters}` rows — the
+    same field the phone reads and writes. Other blob fields are preserved.
+- **Not synced, by design**: watched episode marks and recent searches (the
+  phone and the old web client keep watched marks local too; MyAnimeList is the
+  account's watched list), MAL UI (the site origin is not a registered MAL
+  redirect URI), and manga history openings (the phone owns those rows). The
+  reader's last page stays on this device; the shelf and last chapter opened
+  sync.
+- A title opened on another client appears on Home / Library once its
+  catalogue details resolve (AniList for anime, TMDB for films and series).
+
+## What works on the website
+
+- Home shelves, search and title pages for anime (AniList), movies and TV
+  (TMDB through the Worker) and manga (MangaFire v2 signed in the browser).
+- Anime playback: episode list from the Worker, stream picker, embed player,
+  Continue Watching / resume, watched marks (local).
+- Movies and TV: details, seasons and episodes, stream picker showing the
+  cinehd doors that are up (`ok: true`); films play in the embed doors.
+- Manga: catalogue, title page, chapter list, save, last-read chapter, Continue
+  Reading (with `?read=<chapterId>` auto-opening the reader), History.
+- Account, profiles and sync as described above.
+
+## What the website cannot do
+
+- **Mangafire reader pages.** Their image CDN answers only requests with
+  `Referer: https://mangafire.to/`, which a browser cannot put on an `<img>`.
+  A local Node/Java server sets it and works. A Cloudflare Worker cannot:
+  Cloudflare adds `Cf-Worker` to every subrequest, and the CDN answers 403 to
+  any request that carries it (measured 2026-12-18; the header cannot be removed
+  from a Worker). On the website the reader therefore shows a note and a link
+  that opens the same chapter on mangafire.to (`/title/<hid>/chapter/<id>`) in
+  a new tab. Covers, search, filters, title pages and chapter lists still work.
+- **MyAnimeList link/sync**: no MAL UI on the site; the Worker's `/api/mal/*`
+  routes remain for the old web client.
+- **Films in-app resolver** (the server's Chrome/CDP walk) is not on the
+  website; films play in the embed doors instead.
+
+## Deploy
+
+No build step: edit `site/public/` directly, then deploy through the Sites
+tools from the workspace root (`environment` `preview` or `production`,
+`manifestPath` `hanime-app/site/manifest.json`, siteId from `site.json`, a fresh
+UUID `requestId` for each deploy). Production publish needs the user's OK.
+
+The old web client under `server/public/` is still built with
+`cd server && node client/build.mjs`; the website does not use that bundle.

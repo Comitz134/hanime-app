@@ -199,7 +199,7 @@ final class Streams {
             row.put("url", HlsRelay.link(absolutize(src)));
             rows.add(row);
         }
-        rows.sort((a, b) -> Integer.compare(b.optInt("height", 0), a.optInt("height", 0)));
+        java.util.Collections.sort(rows, (a, b) -> Integer.compare(b.optInt("height", 0), a.optInt("height", 0)));
 
         JSONObject out = new JSONObject();
         out.put("slug", slug);

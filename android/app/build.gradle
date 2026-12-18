@@ -33,7 +33,12 @@ android {
 
     defaultConfig {
         applicationId 'app.hanime.shell'
-        minSdk 26          // adaptive icons + modern WebView APIs; Android 8.0+
+        // Android 5.0+ (API 21). The shell is a WebView host plus a self-updater,
+        // so nothing here needs API 26: adaptive icons live in mipmap-anydpi-v26
+        // with plain PNG fallbacks beside them, and every API-26+ call is behind
+        // a Build.VERSION check. Runtime caveat: the WASM signer needs a WebView
+        // new enough to compile it (Chromium 57+), which an updated TV provides.
+        minSdk 21
         targetSdk 34
         versionCode 43
         versionName '1.0.42'

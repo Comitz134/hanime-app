@@ -57,6 +57,7 @@ import {
   seriesKeyFromId,
 } from './account-model.js';
 import { applyActivityFromAccount, listFor, markActivityFromAccount } from './activity.js';
+import { animeDetails } from './anime-catalog.js';
 import { createAccountQueue } from './account-queue.js';
 import { accountNote, accountRpc, onAccountEvent, signedIn } from './account.js';
 import { LIB_MAX_HISTORY, keepCover, lib, libWrite } from './library.js';
@@ -315,9 +316,7 @@ async function resolveActivityTitle(contentId) {
   try {
     const animeKey = animeKeyFromId(contentId);
     if (animeKey) {
-      const res = await fetch(`/api/anime/${encodeURIComponent(animeKey)}`);
-      if (!res.ok) return null;
-      const details = (await res.json())?.details;
+      const details = await animeDetails(animeKey);
       if (!details) return null;
       return {
         title: String(details.title ?? animeKey),

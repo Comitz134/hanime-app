@@ -78,6 +78,26 @@ final class ApiServer {
         lastPageServedAt = SystemClock.uptimeMillis();
     }
 
+    /**
+     * Routes that served the 18+ (hanime.tv) catalogue.
+     *
+     * That area is not part of this build, and the page no longer has an entry
+     * point to it — but a stored page, a cached client or a bookmark can still
+     * ask. Answering here, before anything dials upstream, is what makes the
+     * removal a fact of the app rather than a fact of the menu: no adult
+     * catalogue, no signed stream and no relay byte can be fetched.
+     */
+    private static boolean adultCatalogueRoute(String path) {
+        return path.equals("/relay")
+                || path.equals("/api/videos")
+                || path.startsWith("/api/videos/")
+                || path.equals("/api/tags")
+                || path.equals("/api/brands")
+                || path.equals("/api/session")
+                || path.startsWith("/api/playlists")
+                || path.startsWith("/api/public/playlists");
+    }
+
     /** Returns null to let the WebView perform the request itself. */
     WebResourceResponse handle(WebResourceRequest request) {
         String url = request.getUrl().toString();
@@ -86,6 +106,10 @@ final class ApiServer {
         String path = request.getUrl().getPath();
         if (path == null || path.isEmpty()) path = "/";
         Map<String, List<String>> query = parseQuery(request.getUrl().getQuery());
+
+        if (adultCatalogueRoute(path)) {
+            return json(410, "{\"error\":\"removed\",\"message\":\"The 18+ catalogue is not part of this build.\"}");
+        }
 
         try {
             if (path.equals("/relay")) return HlsRelay.handle(firsts(query));

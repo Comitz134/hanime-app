@@ -42,7 +42,7 @@ import java.util.concurrent.TimeUnit;
 final class Manga {
 
     private static final String TAG = "ShellManga";
-    private static final String API = "https://mangafire.to/api";
+    private static final String API = "https://mangafire.to/api/v2";
     private static final String SITE = "https://mangafire.to/";
     private static final String SITE_HOST = "mangafire.to";
     /** Hosts that have told us, by accepting a retry, which referer they want. */
@@ -102,8 +102,41 @@ final class Manga {
      * `SearchQuery`).
      */
     interface Transport {
-        /** One GET of a URL that already carries its own query; the body back. */
-        String get(String url) throws Exception;
+        /** One GET of a URL that already carries its own query; the answer back. */
+        Reply get(String url) throws Exception;
+    }
+
+    /**
+     * One answer from upstream as it came off the wire: a 200 in v2 is
+     * encrypted bytes (`X-Enc: 1`, application/octet-stream) that only the
+     * signer page can decode, while refusals stay plain JSON text.
+     */
+    static final class Reply {
+        final byte[] bytes;
+        final String contentType;
+        final String xEnc;
+        final String xBuild;
+
+        Reply(byte[] bytes, String contentType, String xEnc, String xBuild) {
+            this.bytes = bytes == null ? new byte[0] : bytes;
+            this.contentType = contentType == null ? "" : contentType;
+            this.xEnc = xEnc == null ? "" : xEnc;
+            this.xBuild = xBuild == null ? "" : xBuild;
+        }
+
+        /** A plain JSON answer, as the JVM tests feed the seam. */
+        static Reply text(String body) {
+            return new Reply(body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8),
+                    "application/json", "", "");
+        }
+
+        boolean encrypted() {
+            return "1".equals(xEnc) || contentType.toLowerCase().contains("octet-stream");
+        }
+
+        String text() {
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
     }
 
     static Transport transport = new HttpTransport();
@@ -141,7 +174,7 @@ final class Manga {
 
     static final class HttpTransport implements Transport {
         @Override
-        public String get(String url) throws Exception {
+        public Reply get(String url) throws Exception {
             // OkHttp rather than HttpURLConnection for one reason: it can be
             // handed a resolver. Everything about the request is the same —
             // the referer and user agent are what their edge checks.
@@ -169,7 +202,9 @@ final class Manga {
                         if (response.code() != 200) {
                             throw new IllegalStateException("upstream HTTP " + response.code());
                         }
-                        return response.body() == null ? "" : response.body().string();
+                        byte[] bytes = response.body() == null ? new byte[0] : response.body().bytes();
+                        return new Reply(bytes, response.header("Content-Type"),
+                                response.header("X-Enc"), response.header("X-Build"));
                     }
                 } catch (UnknownHostException | java.net.ConnectException
                          | java.net.SocketTimeoutException network) {
@@ -205,42 +240,41 @@ final class Manga {
         MangaSigner s = signer;
         if (s != null) s.awaitReady(6_000);
 
-        String qs = encode(params);
-        String vrf = "";
-        if (s != null) {
-            String[] signed = s.sign(path, params.toString());
-            // An empty query string is a legitimate answer — a title asked for
-            // by id has no parameters — so the signer having answered is what
-            // matters, not whether it had anything to serialise.
-            if (signed != null) {
-                qs = signed[0];
-                vrf = signed[1];
-            }
-        }
-
-        String url = url(path, qs, vrf);
-        Log.d(TAG, (vrf.isEmpty() ? "unsigned" : "signed") + " GET " + url);
+        String signed = s == null ? null : s.sign(path, params.toString());
+        String url = signed != null ? signed : unsignedUrl(path, encode(params));
+        Log.d(TAG, (signed != null ? "signed" : "unsigned") + " GET " + url);
         try {
-            return new JSONObject(transport.get(url));
+            return read(url, s);
         } catch (IllegalStateException refused) {
-            if (vrf.length() > 0 || s == null || !tokenRefusal(refused)) throw refused;
+            if (signed != null || s == null || !tokenRefusal(refused)) throw refused;
             s.awaitReady(9_000);
-            String[] signed = s.sign(path, params.toString());
-            if (signed == null) throw refused;
-            String retry = url(path, signed[0], signed[1]);
+            String retry = s.sign(path, params.toString());
+            if (retry == null) throw refused;
             Log.i(TAG, "signed GET " + retry + " (after a token refusal)");
-            return new JSONObject(transport.get(retry));
+            return read(retry, s);
         }
     }
 
-    private static String url(String path, String qs, String vrf) throws Exception {
-        StringBuilder url = new StringBuilder(API).append(path);
-        if (!qs.isEmpty()) url.append('?').append(qs);
-        if (!vrf.isEmpty()) {
-            url.append(qs.isEmpty() ? '?' : '&').append("vrf=")
-                    .append(URLEncoder.encode(vrf, "UTF-8"));
+    /** One GET, decrypted through the signer page when the answer is protected. */
+    private static JSONObject read(String url, MangaSigner signer) throws Exception {
+        Reply reply = transport.get(url);
+        if (reply.encrypted()) {
+            if (signer == null) throw new IllegalStateException("encrypted answer without a signer");
+            JSONObject headers = new JSONObject()
+                    .put("x-enc", reply.xEnc.isEmpty() ? "1" : reply.xEnc)
+                    .put("content-type", reply.contentType.isEmpty()
+                            ? "application/octet-stream" : reply.contentType);
+            if (!reply.xBuild.isEmpty()) headers.put("x-build", reply.xBuild);
+            String json = signer.decode(reply.bytes, headers.toString(), url);
+            if (json == null) throw new IllegalStateException("could not decrypt the upstream answer");
+            return new JSONObject(json);
         }
-        return url.toString();
+        String text = reply.text();
+        return text.isEmpty() ? new JSONObject() : new JSONObject(text);
+    }
+
+    private static String unsignedUrl(String path, String qs) {
+        return API + path + (qs.isEmpty() ? "" : "?" + qs);
     }
 
     /** Upstream's answer to a request that carried no token: not a refusal of the reader. */
@@ -314,9 +348,9 @@ final class Manga {
 
     /** The built-in shelf, for as long as Mangafire is one of the sources. */
     private static JSONArray trendingMangafire(int limit) throws Exception {
-        JSONObject body = get("/top-titles", new JSONObject()
-                .put("type", "trending").put("days", 1).put("limit", limit));
-        return shape(body.optJSONArray("items"));
+        JSONObject body = get("/titles/top", new JSONObject()
+                .put("page", 1).put("limit", limit));
+        return shape(body.optJSONArray("data"));
     }
 
     /**
@@ -426,12 +460,10 @@ final class Manga {
         if (genre != null && !genre.isEmpty()) params.put("genres_in", new JSONArray().put(genre));
 
         JSONObject body = get("/titles", params);
-        JSONObject meta = body.optJSONObject("meta");
-        int last = meta == null ? 1 : meta.optInt("lastPage", 1);
         return new JSONObject()
-                .put("items", shape(body.optJSONArray("items")))
+                .put("items", shape(body.optJSONArray("data")))
                 .put("page", page)
-                .put("hasNext", page < last);
+                .put("hasNext", hasMore(body.optJSONObject("meta"), page));
     }
 
     /** One title: synopsis, genres, ratings — everything but the chapters. */
@@ -460,23 +492,30 @@ final class Manga {
         String base = "/titles/" + urlPart(hid) + "/chapters";
         JSONArray items = new JSONArray();
         int page = 1;
-        int last = 1;
-        do {
+        boolean more = true;
+        while (more && page <= 5) {
             JSONObject body = get(base, new JSONObject()
                     .put("sort", "number").put("order", "desc")
                     .put("page", page).put("limit", 200).put("language", "en"));
-            append(items, body.optJSONArray("items"));
-            JSONObject meta = body.optJSONObject("meta");
-            last = meta == null ? 1 : meta.optInt("lastPage", 1);
+            append(items, body.optJSONArray("data"));
+            more = hasMore(body.optJSONObject("meta"), page);
             page += 1;
-        } while (page <= last && page <= 5);
+        }
 
         if (items.length() == 0) {
             JSONObject body = get(base, new JSONObject()
                     .put("sort", "number").put("order", "desc").put("page", 1).put("limit", 200));
-            append(items, body.optJSONArray("items"));
+            append(items, body.optJSONArray("data"));
         }
         return shapeChapters(items);
+    }
+
+    /** v2 pages with `meta.has_more`; the old `lastPage` is read if ever sent. */
+    private static boolean hasMore(JSONObject meta, int page) {
+        if (meta == null) return false;
+        if (meta.has("has_more")) return meta.optBoolean("has_more", false);
+        if (meta.has("hasMore")) return meta.optBoolean("hasMore", false);
+        return page < meta.optInt("lastPage", page);
     }
 
     /**
@@ -495,7 +534,9 @@ final class Manga {
         chapterId = route.raw;
         JSONObject body = get("/chapters/" + urlPart(chapterId), new JSONObject());
         JSONObject data = body.optJSONObject("data");
-        JSONArray raw = data == null ? null : data.optJSONArray("pages");
+        JSONObject pages = data == null ? null : data.optJSONObject("pages");
+        JSONArray raw = pages != null ? pages.optJSONArray("items")
+                : (data == null ? null : data.optJSONArray("pages"));
         JSONArray out = new JSONArray();
         if (raw != null) {
             for (int i = 0; i < raw.length(); i++) {
@@ -536,7 +577,8 @@ final class Manga {
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
             if (item == null) continue;
-            String hid = item.optString("hid", "");
+            String hid = text(item, "hid");
+            if (hid.isEmpty()) hid = text(item, "id");
             if (hid.isEmpty()) continue;
             out.put(shapeTitle(item, hid));
         }
@@ -546,44 +588,61 @@ final class Manga {
     private static JSONObject shapeTitle(JSONObject item, String hid) throws Exception {
         JSONObject poster = item.optJSONObject("poster");
         String art = poster == null ? "" : first(poster, "medium", "large", "small", "original");
-        if (art.isEmpty()) art = item.optString("poster", "");
+        if (art.isEmpty()) art = text(item, "poster");
 
         JSONObject out = new JSONObject()
                 .put("id", hid)
-                .put("title", item.optString("title", ""))
+                .put("title", text(item, "title"))
                 .put("poster", art);
-        String type = item.optString("type", "");
+        String type = text(item, "type");
         if (!type.isEmpty()) out.put("type", type);
-        String year = item.optString("year", "");
+        String year = text(item, "year");
         if (!year.isEmpty()) out.put("year", year);
-        String status = item.optString("status", "");
+        String status = text(item, "status");
         if (!status.isEmpty()) out.put("status", status);
-        String description = item.optString("description", "");
+        // v2 spells the synopsis as HTML and keeps the rating in `rated_avg`.
+        String description = text(item, "synopsis_html");
+        if (description.isEmpty()) description = text(item, "description");
         if (!description.isEmpty()) out.put("description", strip(description));
-        String rating = item.optString("rating", item.optString("score", ""));
+        String rating = text(item, "rated_avg");
+        if (rating.isEmpty()) {
+            JSONObject score = item.optJSONObject("rating");
+            if (score != null) rating = text(score, "average");
+        }
+        if (rating.isEmpty()) rating = text(item, "rating");
+        if (rating.isEmpty()) rating = text(item, "score");
         if (!rating.isEmpty()) out.put("rating", rating);
-        String mal = item.optString("malId", "");
+        String mal = text(item, "mal_id");
+        if (mal.isEmpty()) mal = text(item, "malId");
         if (!mal.isEmpty()) out.put("malId", mal);
-        String latest = item.optString("latestChapter", "");
+        String latest = text(item, "latest_chapter");
+        if (latest.isEmpty()) latest = text(item, "latestChapter");
         if (!latest.isEmpty()) out.put("latestChapter", latest);
 
-        // Their genres are objects (`{id, title}`) on a title and plain strings
-        // in a filter list; the app only ever draws the name.
-        JSONArray genres = item.optJSONArray("genres");
-        if (genres != null && genres.length() > 0) {
-            JSONArray names = new JSONArray();
-            for (int i = 0; i < genres.length(); i++) {
-                Object entry = genres.opt(i);
-                if (entry instanceof JSONObject) {
-                    String name = ((JSONObject) entry).optString("title", "");
-                    if (!name.isEmpty()) names.put(name);
-                } else if (entry != null) {
-                    names.put(String.valueOf(entry));
-                }
-            }
-            if (names.length() > 0) out.put("genres", names);
-        }
+        // v2 detail splits tags across genres, themes and demographics; all
+        // are `{id, name}` objects, and the app only ever draws the name.
+        JSONArray names = new JSONArray();
+        collectTags(names, item.optJSONArray("genres"));
+        collectTags(names, item.optJSONArray("themes"));
+        collectTags(names, item.optJSONArray("demographics"));
+        if (names.length() > 0) out.put("genres", names);
         return out;
+    }
+
+    private static void collectTags(JSONArray into, JSONArray tags) {
+        if (tags == null) return;
+        for (int i = 0; i < tags.length(); i++) {
+            Object entry = tags.opt(i);
+            String name = "";
+            if (entry instanceof JSONObject) {
+                JSONObject tag = (JSONObject) entry;
+                name = text(tag, "name");
+                if (name.isEmpty()) name = text(tag, "title");
+            } else if (entry != null && entry != JSONObject.NULL) {
+                name = String.valueOf(entry).trim();
+            }
+            if (!name.isEmpty()) into.put(name);
+        }
     }
 
     private static JSONArray shapeChapters(JSONArray items) throws Exception {
@@ -592,19 +651,35 @@ final class Manga {
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
             if (item == null) continue;
-            String id = item.optString("id", "");
+            String id = text(item, "id");
             if (id.isEmpty()) continue;
             // `created` is when the chapter was posted, in epoch seconds — the
             // only fact the next-chapter estimate can read a rhythm from. The
-            // display date (`at`) stays a string because it is drawn as one.
+            // display date (`at`) stays a string because it is drawn as one;
+            // v2 sends epoch seconds there, so it is dated here.
+            long created = stamp(item);
             out.put(new JSONObject()
                     .put("id", id)
-                    .put("number", item.optString("number", ""))
-                    .put("name", item.optString("name", ""))
-                    .put("at", item.optString("updatedAt", ""))
-                    .put("created", stamp(item)));
+                    .put("number", text(item, "number"))
+                    .put("name", text(item, "name"))
+                    .put("at", date(created))
+                    .put("created", created));
         }
         return out;
+    }
+
+    /** Epoch seconds as the short date the chapter list draws, or "". */
+    private static String date(long epochSeconds) {
+        if (epochSeconds <= 0) return "";
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(new java.util.Date(epochSeconds * 1000L));
+    }
+
+    private static String text(JSONObject object, String key) {
+        if (object == null) return "";
+        Object value = object.opt(key);
+        if (value == null || value == JSONObject.NULL) return "";
+        return String.valueOf(value);
     }
 
     /**
@@ -638,7 +713,7 @@ final class Manga {
 
     private static String first(JSONObject object, String... keys) {
         for (String key : keys) {
-            String value = object.optString(key, "");
+            String value = text(object, key);
             if (!value.isEmpty()) return value;
         }
         return "";

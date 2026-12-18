@@ -107,9 +107,12 @@ test('the nav switches views, and every view it points at exists', () => {
   // the reader's everyday switch, one tap instead of open-read-tap — and once
   // in the menu, which keeps every section for the places you go to rather
   // than the places you switch between.
+  // The 18+ (hanime.tv) area and its Browse/Genres/Studios/Playlists sections
+  // are no longer part of this build: the bar carries the three areas, and the
+  // menu carries those plus Library and Settings.
   assert.deepEqual(targets, [
-    'anime', 'manga', 'movies', 'browse',
-    'anime', 'manga', 'movies', 'browse', 'genres', 'studios', 'playlists', 'library', 'settings',
+    'anime', 'manga', 'movies',
+    'anime', 'manga', 'movies', 'library', 'settings',
   ]);
   for (const t of targets) {
     assert.ok(views.includes(t), `the nav points at a view that does not exist: ${t}`);
@@ -122,7 +125,7 @@ test('the nav switches views, and every view it points at exists', () => {
   assert.ok(areas, 'the areas are not on the bar at all');
   assert.ok(areas.includes('icon-btn nav-link'),
     'the area buttons are not marked, so nothing would show which area is open');
-  assert.match(areas, /data-go="anime"[\s\S]*?data-go="manga"[\s\S]*?data-go="movies"[\s\S]*?data-go="browse"/,
+  assert.match(areas, /data-go="anime"[\s\S]*?data-go="manga"[\s\S]*?data-go="movies"/,
     'the areas are not on the bar in order');
   assert.ok(!areas.includes('nav-menu-item'), 'the area buttons are menu items');
   // The search field takes the whole pill when it opens, so the areas have to
@@ -141,9 +144,7 @@ test('the nav switches views, and every view it points at exists', () => {
   // And nothing may scroll to a section any more.
   assert.ok(!/href="#(browse|genres|studios)"/.test(html), 'the nav still anchors into the page');
 
-  for (const id of ['library', 'lib-q', 'lib-clear', 'lib-search-shell', 'lib-warn',
-    'fav-grid', 'fav-count', 'fav-note', 'hist-grid', 'hist-count', 'hist-note',
-    'hist-clear', 'pl-hits', 'pl-hits-rail', 'pl-hits-count']) {
+  for (const id of ['library', 'pl-hits', 'pl-hits-rail', 'pl-hits-count']) {
     assert.ok(html.includes(` id="${id}"`), `missing #${id}`);
   }
 });
@@ -155,7 +156,14 @@ test('the client never scrolls to a control, it moves the control to the reader'
   // scrolls it into view, so the page moved again. The pill now turns into a
   // search field in place, and nothing keeps a scroll-into-view path.
   const script = inlineScripts(html)[0];
-  assert.ok(!script.includes('scrollIntoView'), 'the client scrolls to a section again');
+  // A remote needs the focused control kept on screen, so the TV module does
+  // scroll — but only into view of a control it just focused. A scroll that is
+  // not that (a section, a box yanked into the middle of the page) is still
+  // the bug this guards.
+  for (const call of script.matchAll(/scrollIntoView\(([^)]*)\)/g)) {
+    assert.ok(/block:/.test(call[1]),
+      `a scroll that is not keeping a focused control on screen: ${call[0]}`);
+  }
 
   const focusCalls = [...script.matchAll(/\.focus\(([^)]*)\)/g)];
   assert.ok(focusCalls.length > 0, 'no focus() calls found — did the wiring move?');
@@ -268,12 +276,13 @@ test('the client avoids APIs newer than the WebView it ships inside', () => {
   }
 });
 
-test('the client calls the public playlist endpoints the server actually serves', () => {
-  const script = inlineScripts(html)[0];
-  const calls = [...script.matchAll(/['"`](\/api\/public\/[A-Za-z0-9/_-]*)/g)].map((m) => m[1]);
-  assert.ok(calls.some((c) => c.startsWith('/api/public/playlists')), 'no public playlist call');
-  assert.ok(calls.some((c) => c.startsWith('/api/public/crawl')), 'no crawl call');
-  assert.ok(calls.some((c) => c.startsWith('/api/public/videos/')), 'no reverse-lookup call');
+test('the client no longer offers the public playlist sections', () => {
+  // Public playlists were the 18+ area's: the crawl index, the reverse lookup
+  // and the playlist search all answered from hanime.tv's own lists. There is
+  // no door to them any more — and the shell answers 410 for every
+  // /api/public/ route, so the code left behind in the bundle cannot fetch.
+  assert.ok(!html.includes('data-go="playlists"'), 'the playlists section is still in the nav');
+  assert.ok(!html.includes('href="#playlists"'), 'the nav still anchors to the playlists section');
 });
 
 test('the reskin tokens are still the measured ones', () => {
@@ -304,10 +313,13 @@ test('the normal anime area has its own view, search and shelf', () => {
   }
 
   const script = inlineScripts(html)[0];
-  // The catalog, episodes and player all arrive through this server: the
-  // browser must never need a direct line to either upstream (Lunar answers
-  // only its own Origin).
-  assert.ok(script.includes('/api/anime/search'), 'the shelf never asks for the catalog');
+  // The catalog is read straight from AniList (its API is CORS-open): the
+  // public website runs on a Cloudflare Worker, and AniList blocks Cloudflare's
+  // worker addresses, so a catalog call through the backend would answer 502.
+  // Episodes and the embed player still go through the backend, because LunarX
+  // refuses requests that carry a page's Origin.
+  assert.ok(script.includes('graphql.anilist.co'), 'the shelf never reaches AniList');
+  assert.ok(/\/api\/anime\/\$\{[^}]+\}\/episodes/.test(script), 'no episode-list route');
   assert.ok(/\/api\/anime\/\$\{[^}]+\}\/player\?ep=/.test(script), 'no player route');
   assert.ok(script.includes('/api/anime/'), 'no detail route');
   assert.ok(/function openAnime\(/.test(script), 'nothing opens an anime title');
@@ -338,9 +350,9 @@ test('the detail page is a page, not a card floating over one', () => {
 test('the two areas are labelled where the reader can see them', () => {
   // Everything from hanime.tv is adult content and must say so before it is
   // opened: in the menu, and on the section itself.
-  assert.ok(html.includes('18+ · hanime'), 'the menu does not label the adult area');
-  assert.ok(/All Titles <span class="area-chip">18\+<\/span>/.test(html),
-    'the adult grid carries no 18+ label');
+  // The adult area is gone, and its label has to be gone with it: a page that
+  // still advertises an 18+ section promises a door that is not there.
+  assert.ok(!html.includes('18+ · hanime'), 'the menu still labels an adult area');
   assert.ok(/Anime <span class="area-chip">normal<\/span>/.test(html),
     'the anime shelf carries no label');
   assert.ok(/Manga <span class="area-chip">mangafire<\/span>/.test(html),
@@ -366,8 +378,9 @@ test('the manga area has its own view, shelf and reader', () => {
   const script = inlineScripts(html)[0];
   // The catalog is fetched by the client straight from mangafire — no Node
   // or Java catalog proxy exists for it, by design.
-  assert.ok(script.includes('https://mangafire.to/api'), 'the catalog never reaches mangafire');
-  assert.ok(script.includes('vrf'), 'the listing requests are never signed');
+  assert.ok(script.includes('https://mangafire.to/api/v2'), 'the catalog never reaches mangafire\'s v2 API');
+  assert.ok(script.includes('signRequest'), 'the listing requests are never signed');
+  assert.ok(script.includes('x-enc'), 'the encrypted answers are never decrypted');
   // Their image CDN 403s hotlinks, so reader pages go through the proxy on
   // both backends; covers do not need it and stay on their real URLs.
   assert.ok(script.includes('/api/manga/page'), 'reader pages are never proxied');
@@ -655,26 +668,18 @@ test('a title remembers where it was left', () => {
   assert.ok(script.includes("htv:library:v1"), 'positions moved away from the library key');
   assert.ok(script.includes('positions'), 'nothing is stored for a title position');
 
-  for (const id of ['cont-head', 'cont-rail', 'cont-count', 'cont-note']) {
-    assert.ok(html.includes(` id="${id}"`), `missing #${id}`);
-  }
+  // The device's own continue-watching rail lived on the 18+ shelf and went
+  // with it; what this test protects is the position machinery above.
   assert.ok(html.includes('.card-progress'), 'no stylesheet rule draws the progress bar');
 });
 
-test('the library can leave the device and come back', () => {
-  const script = inlineScripts(html)[0];
-  for (const id of ['lib-export', 'lib-import', 'lib-msg']) {
-    assert.ok(html.includes(` id="${id}"`), `missing #${id}`);
-  }
-  assert.ok(script.includes('exportLibrary'), 'nothing asks the shell to export');
-  assert.ok(script.includes('importLibrary'), 'nothing asks the shell to import');
-  assert.ok(script.includes('window.__shellLibraryImport'), 'the shell has nothing to hand a file to');
-
-  // The file is not trusted: a parse failure must land in a message rather than
-  // in the console, and a merge must never replace what is on the device.
-  assert.ok(/try \{[^}]*JSON\.parse\(text\)/.test(script), 'import parses unguarded');
-  assert.ok(/haveFav/.test(script), 'an import overwrites the existing favourites');
-  assert.ok(/byslug\.get\(e\.slug\)/.test(script), 'an import does not merge history by title');
+test('the device library export panel went with the 18+ shelf', () => {
+  // Export and import moved that shelf's favorites and history as a file. The
+  // shelf is gone, so its panel went with it — and the page must not keep a
+  // control that would write a library nobody can see any more.
+  assert.ok(!html.includes(' id="lib-export"'), 'the removed export control is still in the page');
+  assert.ok(!html.includes(' id="lib-import"'), 'the removed import control is still in the page');
+  assert.ok(!html.includes(' id="lib-q"'), 'the removed library filter is still in the page');
 });
 
 test('the navbar is a menu, not a strip you have to swipe', () => {
@@ -843,8 +848,10 @@ test('the anime area filters the catalog upstream, not after the fact', () => {
     assert.ok(html.includes(` id="${id}"`), `missing #${id}`);
   }
   const script = inlineScripts(html)[0];
+  // The filters travel as AniList query variables (anime-catalog.js builds the
+  // query from them); the page hands each one to animeSearch.
   for (const key of ['genre', 'format', 'status']) {
-    assert.ok(new RegExp(`params\\.set\\(['"]${key}['"]`).test(script),
+    assert.ok(new RegExp(`${key}:\\s*aState\\.${key}`).test(script),
       `the ${key} filter never reaches the query`);
   }
   // Option values are AniList's enums — anything else would fail upstream.
@@ -1060,31 +1067,24 @@ test('the library has a shelf per area, one of them open at a time', () => {
   const markup = html
     .replace(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/g, '')
     .replace(/<style[^>]*>[\s\S]*?<\/style>/g, '');
-  for (const tab of ['anime', 'manga', 'adult']) {
+  for (const tab of ['anime', 'manga']) {
     assert.ok(html.includes(`data-lib-tab="${tab}"`), `missing the ${tab} tab`);
     assert.ok(html.includes(`data-lib-panel="${tab}"`), `missing the ${tab} panel`);
     for (const id of [`mal-${tab}-grid`, `mal-${tab}-note`, `mal-${tab}-count`]) {
       assert.ok(html.includes(` id="${id}"`), `missing #${id}`);
     }
   }
-  assert.equal((markup.match(/data-lib-tab=/g) || []).length, 3, 'more tabs than shelves');
-  assert.equal((markup.match(/data-lib-panel=/g) || []).length, 3, 'more panels than tabs');
+  assert.equal((markup.match(/data-lib-tab=/g) || []).length, 2, 'more tabs than shelves');
+  assert.equal((markup.match(/data-lib-panel=/g) || []).length, 2, 'more panels than tabs');
   assert.equal((markup.match(/aria-selected="true"/g) || []).length, 1,
     'exactly one shelf is open on load');
-  assert.equal((markup.match(/data-lib-panel="[a-z]+" role="tabpanel"[^>]*hidden/g) || []).length, 2,
-    'the two shelves that are not open must start hidden');
+  assert.equal((markup.match(/data-lib-panel="[a-z]+" role="tabpanel"[^>]*hidden/g) || []).length, 1,
+    'the shelf that is not open must start hidden');
 
-  // The device's own records were not moved out of the Library — they are the
-  // 18+ shelf's floor: continue watching, favorites, history, and the tools
-  // that move them on and off the device.
-  const adultAt = markup.indexOf('data-lib-panel="adult"');
-  const settingsAt = markup.indexOf('data-view="settings"');
-  assert.ok(adultAt > 0, 'no adult panel');
-  for (const id of ['lib-q', 'lib-export', 'lib-import', 'lib-msg', 'lib-warn',
-    'cont-rail', 'fav-grid', 'hist-grid']) {
-    const at = markup.indexOf(` id="${id}"`);
-    assert.ok(at > adultAt && at < settingsAt, `#${id} is not inside the 18+ shelf`);
-  }
+  // The 18+ shelf is gone, and the device's own record panel went with it:
+  // neither a third tab nor a third panel may be left behind.
+  assert.ok(!markup.includes('data-lib-panel="adult"'), 'the 18+ panel is still in the page');
+  assert.ok(!markup.includes('data-lib-tab="adult"'), 'the 18+ tab is still in the page');
 });
 
 test('the shelves read the account\'s own list, adult entries included', () => {
@@ -1138,11 +1138,12 @@ test('a shelf card opens in the area it belongs to, not in a browser', () => {
   // A MAL entry is not one of our ids, so each shelf resolves the title
   // against its own catalog first — AniList for anime, mangafire for manga,
   // the 18+ catalog for the adult shelf.
-  assert.ok(/\/api\/anime\/search\?q=\$\{encodeURIComponent\(title\)\}/.test(script),
+  assert.ok(/animeSearch\(\{ q: title \}\)/.test(script),
     'an anime shelf entry is never matched against the catalog');
   assert.ok(/mangaSearch\(\{ q: title/.test(script), 'a manga shelf entry is never matched');
-  assert.ok(/\/api\/videos\?per_page=8&q=\$\{encodeURIComponent\(title\)\}/.test(script),
-    'an adult shelf entry is never matched');
+  // The adult shelf is gone with it: no shelf resolves a title against the
+  // removed 18+ catalog, because no shelf is handed an adult entry at all
+  // (asserted below).
 
   // And the sheet that opens is the area's own — the same opener a tap on the
   // catalog's card uses, so back, the reader and the player all still apply.
@@ -1157,14 +1158,12 @@ test('a shelf card opens in the area it belongs to, not in a browser', () => {
   assert.ok(/Link MyAnimeList in Settings/.test(script),
     'an empty shelf does not say how to fill it');
 
-  // The 18+ shelf is everything adult on the account, both kinds: a list that
-  // tracks adult manga is exactly the list this shelf exists for. A card
-  // therefore carries the shelf (where its messages belong) *and* the kind
-  // (which catalog a tap resolves against) — mixing them sent an 18+ match
-  // failure to the Anime panel's note, where nobody would see it.
-  assert.ok(/\[\]\.concat\(anime\.filter\(\(e\) => e\.adult\), manga\.filter\(\(e\) => e\.adult\)\)/.test(script)
-    || /anime\.filter\(\(e\) => e\.adult\), \.\.\.manga\.filter\(\(e\) => e\.adult\)/.test(script),
-    'the 18+ shelf no longer holds both kinds');
+  // Adult entries are not shelved at all any more: both lists drop them, so a
+  // title flagged 18+ on the account cannot reappear through the Library. A
+  // card still carries the shelf (where its messages belong) *and* the kind
+  // (which catalog a tap resolves against).
+  assert.ok(/anime\.filter\(\(e\) => !e\.adult\)/.test(script), 'the anime shelf keeps adult entries');
+  assert.ok(/manga\.filter\(\(e\) => !e\.adult\)/.test(script), 'the manga shelf keeps adult entries');
   assert.ok(script.includes('data-mal-kind'), 'a shelf card does not say which area it belongs to');
   assert.ok(/data-mal-open|openMalEntry/.test(script), 'a shelf card carries no target');
 
@@ -1246,12 +1245,13 @@ test('every Library shelf offers orders, and the pick is remembered', () => {
   // section is a dropdown that would never fill, and a shelf with no control
   // is an order nobody can pick.
   const controls = [...html.matchAll(/data-sort-for="([^"]+)"/g)].map((m) => m[1]);
-  // `cont`, `read-manga` and `watch-anime` appear twice on purpose: those three
-  // rails are drawn in the area they belong to as well as on the Library's own
-  // shelf, and each drawing carries the same order control.
+  // `read-manga` and `watch-anime` appear twice on purpose: those rails are
+  // drawn in the area they belong to as well as on the Library's own shelf,
+  // and each drawing carries the same order control. The 18+ shelf's `fav`,
+  // `hist` and `mal-adult` controls went with that shelf.
   assert.deepEqual(controls.slice().sort(),
-    ['cont', 'cont', 'fav', 'hist', 'mal-adult', 'mal-anime', 'mal-manga',
-      'read-manga', 'read-manga', 'show-watch', 'watch-anime', 'watch-anime'],
+    ['cont', 'mal-anime', 'mal-manga', 'read-manga', 'read-manga',
+      'show-watch', 'watch-anime', 'watch-anime'],
     'the shelves and their order controls do not line up');
   for (const name of controls) {
     // A key is quoted when it cannot be a bare identifier (`mal-anime`), and
@@ -1294,7 +1294,7 @@ test('a season page links the rest of its series', () => {
 
   // Asked for, drawn from the chain, and opening one takes the same path a
   // card does — the sheet, the player, the stack back walks.
-  assert.ok(/\/seasons/.test(script), 'the season chain is never asked for');
+  assert.ok(/animeSeasons\(/.test(script), 'the season chain is never asked for');
   assert.ok(/data-season=/.test(script), 'a season chip carries no id to open');
   assert.ok(/openAnime\(Number\(season\.dataset\.season\)\)/.test(script),
     'tapping a season does not open that title the way a card does');
@@ -1346,7 +1346,9 @@ test('the device keeps its own last-read and last-watched record', () => {
   // A remembered chapter that upstream no longer carries falls back to the
   // title page instead of the spinner it used to leave behind — and a chapter
   // number still finds its chapter when the id cannot.
-  assert.ok(/findIndex\(\(?c\)?\s*=>\s*Number\(c\.id\) === Number\(chapter\)\)/.test(script),
+  // v2 chapter ids are strings (`nxnmjx6`), not numbers: comparing them as
+  // numbers turned every id into NaN and the remembered chapter never matched.
+  assert.ok(/findIndex\(\(?c\)?\s*=>\s*String\(c\.id\) === String\(chapter\)\)/.test(script),
     'a remembered chapter id is never checked against the chapter list');
   assert.ok(/findIndex\(\(?c\)?\s*=>\s*Number\(c\.number\) === Number\(chapter\)\)/.test(script),
     'a remembered chapter number has no fallback');

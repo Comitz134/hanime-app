@@ -6,6 +6,7 @@ import org.json.JSONObject;
 
 import java.io.UnsupportedEncodingException;
 import java.net.HttpURLConnection;
+import java.util.Arrays;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.Locale;
@@ -74,13 +75,16 @@ final class Fmovies {
     // reason DOOR_ORDER carries.
     private static final String WATCH_PAGE =
             "/watch/index.html?type=tv&id=1&server=1&season=1&episode=1";
-    private static final List<Door> FALLBACK_DOORS = List.of(
+    // Arrays.asList, not List.of: List.of is API 30, and this list is built when
+    // the class initialises — on Android 5.x that is a NoSuchMethodError before
+    // the app can draw anything.
+    private static final List<Door> FALLBACK_DOORS = Collections.unmodifiableList(Arrays.asList(
             new Door("https://vidcore.net/movie/{id}",
                     "https://vidcore.net/tv/{id}/{season}/{episode}"),
             new Door("https://vidapi.xyz/embed/movie/{id}",
                     "https://vidapi.xyz/embed/tv/{id}/{season}/{episode}"),
             new Door("https://embos.top/movie/?mid={id}",
-                    "https://embos.top/tv/?mid={id}&s={season}&e={episode}"));
+                    "https://embos.top/tv/?mid={id}&s={season}&e={episode}")));
 
     /**
      * Which door leads, when the site's own page does not get to say.
@@ -95,7 +99,8 @@ final class Fmovies {
      * relative order, after these; a list that names none of them keeps the
      * site's order entirely. (The Node twin orders by the same table.)
      */
-    private static final List<String> DOOR_ORDER = List.of("vidcore", "vidapi", "embos");
+    private static final List<String> DOOR_ORDER =
+            Collections.unmodifiableList(Arrays.asList("vidcore", "vidapi", "embos"));
 
     private static int doorRank(String id) {
         int i = DOOR_ORDER.indexOf(id);
@@ -145,7 +150,13 @@ final class Fmovies {
         // reason — this is the same discipline without promises.)
         String value = produce.get();
         if (CACHE.size() > 500) {
-            CACHE.entrySet().removeIf(e -> e.getValue().expires <= now);
+            // Collected then removed: Collection.removeIf is API 24, and
+            // HashMap's iterator must not be modified while it is walking.
+            List<String> stale = new ArrayList<>();
+            for (Map.Entry<String, Entry> e : CACHE.entrySet()) {
+                if (e.getValue().expires <= now) stale.add(e.getKey());
+            }
+            for (String k : stale) CACHE.remove(k);
             if (CACHE.size() > 500) CACHE.clear();
         }
         CACHE.put(key, new Entry(value, now + ttlMs));
@@ -597,7 +608,7 @@ final class Fmovies {
     static List<Door> orderDoors(List<Door> list) {
         List<Door> out = new ArrayList<>(list);
         // A stable sort by rank: unknown doors keep their own relative order.
-        out.sort((a, b) -> Integer.compare(doorRank(a.id), doorRank(b.id)));
+        Collections.sort(out, (a, b) -> Integer.compare(doorRank(a.id), doorRank(b.id)));
         return out;
     }
 
