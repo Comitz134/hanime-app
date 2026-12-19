@@ -18,7 +18,7 @@ export function formatLabel(format) {
 
 /** Where a Continue Watching card goes, with the episode it left off on. */
 export function continueCardData(p) {
-  let href = '/';
+  let href = '/home';
   if (p.kind === 'anime') href = `/anime/${Number(p.id)}?ep=${Number(p.ep) || 1}&play=1`;
   else if (p.kind === 'tv') href = `/movies/tv/${encodeURIComponent(p.slug || p.id)}?season=${Number(p.season) || 1}&ep=${Number(p.ep) || 1}&play=1`;
   else if (p.kind === 'movie') href = `/movies/movie/${encodeURIComponent(p.slug || p.id)}?play=1`;

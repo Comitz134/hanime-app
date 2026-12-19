@@ -1,16 +1,19 @@
 # SEKAI website
 
-The public SEKAI website, with the same look as the desktop SEKAI app
-(NuvioDesktop: dark theme, hover-expanding icon rail, hero carousel, poster
-shelves, desktop title pages, stream picker, theme cards). It is its own small
-front end in `site/public/`, separate from the old web client
+The public SEKAI website. The home page at `/` follows the nuvio.tv layout for
+the phone app, the desktop app and the website (fixed pill header, centred
+headline, device stage, screen picker, feature bands, sources, GitHub releases,
+closing download band, legal footer). The web app behind it at `/home` keeps
+the desktop SEKAI look (dark theme, hover-expanding icon rail, hero carousel,
+poster shelves, desktop title pages, stream picker, theme cards). It is its own
+small front end in `site/public/`, separate from the old web client
 (`server/public/index.html`), the desktop app and the phone app.
 
 Hosted with Freebuff Sites. There is no Node server behind it: Sites serves the
 static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
 
 - Preview: https://sekai-v0ij29-preview.freebuff.site
-- Production: https://sekai-v0ij29.freebuff.site (not published yet; needs the user's OK)
+- Production (live): https://sekai-v0ij29.freebuff.site
 - Site id: `a7c41f6e-2b8d-4e9a-9c53-6d1f0b2e7a44` (`site.json`)
 
 ## Files
@@ -19,10 +22,13 @@ static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
 | --- | --- |
 | `worker.js` | zero-dependency Worker: `/api/anime/*` (LunarX episodes/player), `/api/fmovies/*` (TMDB + cinehd doors), `/api/manga/page` (image proxy), `/api/mal/token` and `/api/mal/v2/*`; stubs for routes the site does not have; everything else goes to `env.ASSETS` |
 | `manifest.json` | Sites deploy manifest: `worker.js` as an ES module, assets from `public`, SPA fallback |
-| `public/index.html` | site shell: icon rail, `#side-account` profile chip, `#view`, modal and toast roots, theme boot script |
+| `public/index.html` | site shell: icon rail, `#side-account` profile chip, `#view`, modal and toast roots, theme boot script; adds `is-landing` on `/` before first paint |
 | `public/style.css` | desktop look: tokens, 12 `[data-theme]` palettes, hero, shelves, detail pages, modals/player, account card and profile chips, chapter read marks, mobile bottom bar (≤760px) |
+| `public/landing.css` | nuvio.tv-style home page: `#07080B` stage, fixed pill header, hero, device mockups, tabs, feature bands, service row, release list, legal footer; hides the app rail under `body.is-landing` |
+| `public/assets/screens/` | `web-home.jpg`, `web-mobile.jpg`, `web-shelf.jpg` — screenshots of the web app used on the home page |
 | `public/fonts/` | JetBrains Sans (regular, semibold, bold) |
-| `public/js/app.js` | History API router: `/`, `/search`, `/library`, `/settings`, `/anime/:id`, `/movies/:type/:slug`, `/manga/:hid`; sidebar account chip and profile picker modal |
+| `public/js/app.js` | History API router: `/` (landing), `/home` (web app home), `/search`, `/library`, `/settings`, `/anime/:id`, `/movies/:type/:slug`, `/manga/:hid`; sidebar account chip and profile picker modal |
+| `public/js/landing.js` | home page view: device tabs (Phone / Desktop / Web), mobile menu, live GitHub release list, desktop release link, deep link to `#get` |
 | `public/js/store.js` | localStorage per profile: library (`sekai:web:library:v1`, profile N>1 at `…:v1:pN`), history, manga reading progress, settings, searches; merge helpers for account sync |
 | `public/js/account.js` | SEKAI account session (Supabase auth, same project and publishable key as the apps), profiles, plain error text |
 | `public/js/account-model.js` | pure translation between site records and the account's rows (library, watch progress, history) and the merge rules |
@@ -41,13 +47,25 @@ border `#252A2A`) and the other 11 palettes from `ThemeColors.kt` (gold, jade,
 rose_gold, arctic_blue, graphite, crimson, ocean, violet, emerald, amber, rose).
 Settings stores the picked theme; an inline script applies it before first paint.
 
-Pages: Home (hero carousel, Continue Watching, Continue Reading, Trending /
-Popular / Top Rated Anime, Movies, TV Series, Manga), Search (recent searches,
-Discover chips with sort, grouped result shelves, Load more), Library (Continue
-Watching, Continue Reading, History, Recently watched, Saved grid with kind
-filter), Settings (Account and profiles, themes, clear search history, clear
-watch history, clear library, About), and title pages for anime, movies, TV
-series and manga.
+The public home page at `/` follows https://nuvio.tv: fixed pill header with
+logo, nav, GitHub icon and Log in / Open app; "Anime, manga and more, on every
+screen." hero with a desktop browser mockup and an overlapping phone mockup;
+platform strip; "Pick your screen." tabs (Phone → Android APK on GitHub
+Releases, Desktop → Windows release from GitHub Releases, Web → `/home` and
+`/settings`); "What it is like to use." feature rows (profile picker mock,
+synced shelf crop, browser window); catalogues and services; "Made in the open."
+with live GitHub release rows (the latest desktop release is kept in the list);
+closing download band and legal footer. The header and app links stay inside
+the SPA (sidebar and code split are hidden by `body.is-landing`). The home page
+is always dark, independent of the app theme.
+
+App pages under `/home`: Home (hero carousel, Continue Watching, Continue
+Reading, Trending / Popular / Top Rated Anime, Movies, TV Series, Manga),
+Search (recent searches, Discover chips with sort, grouped result shelves,
+Load more), Library (Continue Watching, Continue Reading, History, Recently
+watched, Saved grid with kind filter), Settings (Account and profiles, themes,
+clear search history, clear watch history, clear library, About), and title
+pages for anime, movies, TV series and manga.
 
 ## Account, profiles and sync
 
@@ -120,7 +138,15 @@ the site uses the same SEKAI account as the desktop app and the phone app:
 No build step: edit `site/public/` directly, then deploy through the Sites
 tools from the workspace root (`environment` `preview` or `production`,
 `manifestPath` `hanime-app/site/manifest.json`, siteId from `site.json`, a fresh
-UUID `requestId` for each deploy). Production publish needs the user's OK.
+UUID `requestId` for each deploy). Publishing to production needs the user's OK.
+
+Production was published on 2026-12-19 for the user (`/` landing and `/home`
+web app). Headless Edge checks passed 33/33 against both preview and
+production: landing render, title, hidden sidebar, hero images, six platform
+items, tabs, APK/release links, `/home` navigation, active Home nav, `/#get`
+scroll, mobile menu open/Escape, mobile tab switch, no horizontal overflow and
+zero page or console errors. `/`, `/home`, `/landing.css`, `/js/landing.js`,
+the three screenshots and `/api/health` all answer 200.
 
 The old web client under `server/public/` is still built with
 `cd server && node client/build.mjs`; the website does not use that bundle.

@@ -12,9 +12,17 @@ import { renderSettings } from './settings.js';
 import { renderAnime } from './anime.js';
 import { renderMovies } from './movies.js';
 import { renderManga } from './manga.js';
+import { renderLanding } from './landing.js';
 
 const ROUTES = [
-  { re: /^\/$/, nav: 'home', title: 'SEKAI', view: (root, m, params, ctx) => renderHome(root, ctx) },
+  {
+    re: /^\/$/,
+    nav: 'landing',
+    landing: true,
+    title: 'SEKAI — anime, manga, movies and series on every screen',
+    view: (root, m, params, ctx) => renderLanding(root, ctx),
+  },
+  { re: /^\/home\/?$/, nav: 'home', title: 'Home · SEKAI', view: (root, m, params, ctx) => renderHome(root, ctx) },
   { re: /^\/search\/?$/, nav: 'search', title: 'Search · SEKAI', view: (root, m, params, ctx) => renderSearch(root, params, ctx) },
   { re: /^\/library\/?$/, nav: 'library', title: 'Library · SEKAI', view: (root, m, params, ctx) => renderLibrary(root, ctx) },
   { re: /^\/settings\/?$/, nav: 'settings', title: 'Settings · SEKAI', view: (root, m, params, ctx) => renderSettings(root, ctx) },
@@ -169,6 +177,7 @@ function renderRoute({ scroll = true } = {}) {
     path = '/';
   }
 
+  document.body.classList.toggle('is-landing', route.landing === true);
   const match = path.match(route.re);
   const ctx = {
     isCurrent: () => token === navToken,
@@ -192,14 +201,14 @@ function renderRoute({ scroll = true } = {}) {
         if (!ctx.isCurrent()) return;
         view.innerHTML = `<div class="page"><div class="empty-card" style="margin:24px 0">
           <h3>Something went wrong</h3><p>${String((e && e.message) || e)}</p>
-          <a class="btn btn-primary" href="/" data-link>Back to Home</a>
+          <a class="btn btn-primary" href="/home" data-link>Back to Home</a>
         </div></div>`;
       });
     }
   } catch (e) {
     view.innerHTML = `<div class="page"><div class="empty-card" style="margin:24px 0">
       <h3>Something went wrong</h3><p>${String((e && e.message) || e)}</p>
-      <a class="btn btn-primary" href="/" data-link>Back to Home</a>
+      <a class="btn btn-primary" href="/home" data-link>Back to Home</a>
     </div></div>`;
   }
 }

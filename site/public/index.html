@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>SEKAI</title>
-  <meta name="description" content="SEKAI — anime, manga, movies and series.">
-  <meta name="theme-color" content="#0D0D0D">
+  <title>SEKAI — anime, manga, movies and series on every screen</title>
+  <meta name="description" content="SEKAI is a free client for anime, manga, movies and series on your phone, your desktop and the web. One account keeps your profiles, library and place on every screen.">
+  <meta name="theme-color" content="#07080B">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/landing.css">
   <script>
     // Apply the saved theme before first paint so the window never flashes white.
     try {
@@ -18,17 +19,18 @@
   </script>
 </head>
 <body>
+  <script>try { if (location.pathname === '/' || location.pathname === '') document.body.classList.add('is-landing'); } catch (e) { /* ignore */ }</script>
   <a class="skip" href="#view">Skip to content</a>
 
   <div class="app">
     <aside class="sidebar" id="sidebar" aria-label="Primary">
-      <a class="side-logo" href="/" data-link aria-label="SEKAI home">
+      <a class="side-logo" href="/home" data-link aria-label="SEKAI home">
         <span class="side-ico"><img src="/logo.png" alt=""></span>
         <span class="side-label brand">SEKAI</span>
       </a>
 
       <nav class="side-nav">
-        <a class="side-item" data-nav="home" data-link href="/">
+        <a class="side-item" data-nav="home" data-link href="/home">
           <span class="side-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></span>
           <span class="side-label">Home</span>
         </a>

@@ -182,7 +182,7 @@ export function errorPage(title, text) {
     <span class="ico">${icon('error')}</span>
     <h3>${esc(title)}</h3>
     <p>${esc(text)}</p>
-    <a class="btn btn-primary" href="/" data-link>Back to Home</a>
+    <a class="btn btn-primary" href="/home" data-link>Back to Home</a>
   </div></div>`;
 }
 

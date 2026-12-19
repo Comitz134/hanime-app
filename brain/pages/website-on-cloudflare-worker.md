@@ -5,15 +5,21 @@ category: decision
 status: active
 tags: [website, cloudflare, sites, mangafire, anilist]
 created: "2026-12-18T04:20:08"
-updated: "2026-12-18T20:16:21"
+updated: "2026-12-19T20:02:14"
 ---
 
 <!-- compiled_truth -->
-The public website (`site/public/`) is its own front end styled like the desktop SEKAI app (NuvioDesktop theme: icon rail, hero carousel, shelves, desktop title pages, stream picker, theme cards), published with Freebuff Sites. Static files come from `site/public` (`manifest.json` `assetsDirectory: "public"`, SPA fallback) and `site/worker.js` is a zero-dependency Cloudflare Worker on the same origin. Preview is `https://sekai-v0ij29-preview.freebuff.site`; production (`https://sekai-v0ij29.freebuff.site`) is not published until the user approves. The site id is in `site/site.json`; deploy notes are in `site/README.md`. The old web client (`server/public/index.html`), the desktop app and the phone app are unchanged.
+The public website (`site/public/`) has two faces: a nuvio.tv-style home page at `/` for the phone app, the desktop app and the website, and the web app at `/home` styled like the desktop SEKAI app (NuvioDesktop theme: icon rail, hero carousel, shelves, desktop title pages, stream picker, theme cards). It is published with Freebuff Sites. Static files come from `site/public` (`manifest.json` `assetsDirectory: "public"`, SPA fallback) and `site/worker.js` is a zero-dependency Cloudflare Worker on the same origin. Preview is `https://sekai-v0ij29-preview.freebuff.site`; production `https://sekai-v0ij29.freebuff.site` is published (2026-12-19). The site id is in `site/site.json`; deploy notes are in `site/README.md`. The old web client (`server/public/index.html`), the desktop app and the phone app are unchanged.
+
+## Public home page (`/`)
+
+The public home page follows https://nuvio.tv for the phone app, desktop app and website: fixed pill header (SEKAI logo, Home / Web app / Download / GitHub, GitHub icon, Log in or Open app, mobile menu), centred hero ("Anime, manga and more, on every screen.") with a desktop browser mockup and overlapping phone mockup, six-platform strip, "Pick your screen." tabs (Phone → Android APK on GitHub Releases; Desktop → latest `desktop-v*` release; Web → `/home` and `/settings`), "What it is like to use." feature rows (profile picker mock, shelf crop, browser window), catalogues and services, "Made in the open." with live GitHub release rows (latest four plus the newest desktop release), closing download band and a "What SEKAI is not." legal footer. `site/public/landing.css` keeps the nuvio.tv-style dark tokens under `.landing`; `body.is-landing` hides the app rail and removes the main margin. `site/public/js/landing.js` handles the tabs, mobile menu, release fetch and `#get` deep link. Screenshots are in `site/public/assets/screens/` (`web-home.jpg`, `web-mobile.jpg`, `web-shelf.jpg`).
+
+The desktop-look web app moved from `/` to `/home`; the sidebar logo and Home link point there, while `/` is the landing page. Search, Library, Settings and title routes are unchanged. The landing page is always dark, independent of the app theme.
 
 ## Look and front end
 
-Built from the NuvioDesktop source at commit `bc4566a5c474f5f90c6dc40062723f37f823c59e`: JetBrains Sans font, the White palette (bg `#0D0D0D`, surface `#1A1A1A`, card `#222222`, accent `#F5F5F5`, on-accent `#111111`, text `#F5F7F8`, muted `#969CA3`, border `#252A2A`) plus the other 11 palettes from `ThemeColors.kt` as `[data-theme]` CSS variables. Hover-expanding 68→192px icon rail (with a bottom account/profile chip) becomes a bottom bar at ≤760px. Views in `site/public/js/`: Home (hero, Continue Watching, Continue Reading, Trending/Popular/Top Rated Anime, Movies, TV Series, Manga), Search (recent searches, Discover chips, grouped result shelves, Load more), Library (Continue Watching, Continue Reading, History, Recently watched, Saved grid), Settings (Account and profiles, themes, clear search history, clear watch history, clear library, About), and title pages `/anime/:id`, `/movies/:type/:slug`, `/manga/:hid` with History API routing. Signed out, library, progress and settings are localStorage only (`sekai:web:library:v1`, `sekai:web:settings:v1`, `sekai:web:searches:v1`); the theme is applied before first paint.
+The web app at `/home` is built from the NuvioDesktop source at commit `bc4566a5c474f5f90c6dc40062723f37f823c59e`: JetBrains Sans font, the White palette (bg `#0D0D0D`, surface `#1A1A1A`, card `#222222`, accent `#F5F5F5`, on-accent `#111111`, text `#F5F7F8`, muted `#969CA3`, border `#252A2A`) plus the other 11 palettes from `ThemeColors.kt` as `[data-theme]` CSS variables. Hover-expanding 68→192px icon rail (with a bottom account/profile chip) becomes a bottom bar at ≤760px. Views in `site/public/js/`: Home (hero, Continue Watching, Continue Reading, Trending/Popular/Top Rated Anime, Movies, TV Series, Manga), Search (recent searches, Discover chips, grouped result shelves, Load more), Library (Continue Watching, Continue Reading, History, Recently watched, Saved grid), Settings (Account and profiles, themes, clear search history, clear watch history, clear library, About), and title pages `/anime/:id`, `/movies/:type/:slug`, `/manga/:hid` with History API routing. Signed out, library, progress and settings are localStorage only (`sekai:web:library:v1`, `sekai:web:settings:v1`, `sekai:web:searches:v1`); the theme is applied before first paint.
 
 ## Account, profiles and manga
 
@@ -38,12 +44,18 @@ MangaFire's image CDN (mfcdn) answers only requests with `Referer: https://manga
 - **MyAnimeList** has no UI on the new front end: no MAL link/sync (the site origin is not a registered MAL redirect URI). The Worker's MAL routes remain for the old web client. Watched episode marks and recent searches stay local; the account's watched list is the apps' MAL list.
 - **Films in-app resolver** (the server's Chrome/CDP walk) is not available on the website; films play in the embed doors, and the TV/movie stream picker shows doors that are up (`ok: true`) and disables the others.
 
-## Verified on the preview (2026-12-18, desktop-look front end)
+## Verified in production (2026-12-19, landing + /home)
+
+- Production `https://sekai-v0ij29.freebuff.site` deployed and published (`sites inspect`: `published: true`, `deployed_at: 2026-12-19T20:00:23.639Z`, deploy operation succeeded).
+- Headless Edge CDP against production, 33/33: landing renders at `/` with title, hidden sidebar, `body.is-landing`, hero images loaded, six platform strip items, sections present, Phone/Desktop/Web tab switching, APK → `/releases/latest`, Web → `/home` and `/settings`, GitHub releases populated with `desktop-v1.0.11` and the desktop button updated, Open the web app → `/home` with sidebar and active Home nav, direct `/#get` scroll, mobile 390×844: desktop nav hidden, menu button visible, no horizontal overflow, menu opens and Escape closes, tabs switch, zero page exceptions and zero console errors.
+- HTTP 200 for `/`, `/home`, `/landing.css`, `/js/landing.js`, the three screenshot assets and `/api/health`.
+
+## Verified on the preview (2026-12-18, desktop-look web app)
 
 - Assets and SPA routes: `/`, `/style.css`, `/js/app.js`, `/fonts/jetbrains-sans-regular.ttf`, `/anime/21`, `/manga/yqwpx` all 200; `/api/health` 200.
 - Headless Edge CDP (1600×1000 and 390×844), zero exceptions and zero console errors apart from expected 502s for mangafire reader images: Home hero 6 slides and shelves trending 24, popular 24, top 24, movies 20, tv 20, manga 20; hover rail expands 68→192; Search Discover 60 cards and query "one piece" → Anime 24, Movies & Series 20, Manga 24; Anime `anime/21` play → picker sv-2 → embed iframe loads, progress saved, Play becomes "Resume E1", Continue Watching card resumes at `/anime/21`; TV `breaking-bad-1396` picker shows Max enabled and five doors disabled with their errors, player iframe loads; movie `the-wild-robot-1184918` picker and player work; Manga `yqwpx` Overgeared 120 cards shown of 692 chapters, reader shows blocked note with working external link; Save → Library grid; Settings theme arctic_blue applies and persists; mobile 390px bottom bar and no horizontal overflow.
 - Account/profiles/sync re-check with headless Edge on the preview (2026-12-18, 51/51): see [[website-account-profiles-sync]].
-- Not verified: production publish (needs the user's OK), real phones/other browsers, Docker-free desktop refresh, and the MAL flows (not part of this front end).
+- Not re-tested in the 2026-12-19 landing pass: account/sync flows (tested on preview 51/51 before the landing move and unchanged), real phones/other browsers, Docker-free desktop refresh and the MAL flows (not part of this front end).
 
 
 ## Timeline
@@ -83,3 +95,9 @@ MangaFire's image CDN (mfcdn) answers only requests with `Referer: https://manga
   summary: "Website now signs in to the SEKAI account: profiles, library, watch progress, history and the phone's manga_library blob; Continue Reading and History shelves added"
   source: "site/public/js/account*.js, store.js, settings.js, library.js, home.js, manga.js; site/README.md"
   affects: [website-on-cloudflare-worker, website-account-profiles-sync]
+
+- time: 2026-12-19T20:02:14
+  kind: decision
+  summary: "Public home page is now a nuvio.tv-style page for phone, desktop and web at /, the web app moved to /home, and production is published and verified"
+  source: "site/public/landing.css, site/public/js/landing.js, site/public/js/app.js, production deploy 2026-12-19"
+  affects: [website-on-cloudflare-worker]
