@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [manga, mangafire, api, 404, signer]
 created: "2026-12-18T02:22:10"
-updated: "2026-12-19T20:28:26"
+updated: "2026-12-20T01:39:07"
 ---
 
 <!-- compiled_truth -->
@@ -17,7 +17,7 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
 - Routes: `/titles` and `/titles/top` replace the old listing routes; `/top-titles` no longer exists (`404` on v2). Working v2 calls: `/titles?page=1&limit=24&order[chapter_updated_at]=desc`, `/titles?keyword=...`, `/titles/top?page=1&limit=30` (extra `type`/`days` params make it answer an empty list — send only `page` and `limit`), `/titles/<hid>`, `/titles/<hid>/chapters`, `/chapters/<id>` (`data.pages.items[]`), `/filter-options`.
 - Tokens: unsigned calls answer `403 {"message":"Missing token."}`. A token from a retired build answers `403 {"message":"This page is out of date. Reload it.","code":"key_retired"}`. Current tokens have the shape `...?vrf=<id>.<token>` (old `bss...` tokens and new `2z2...` tokens both occurred; the prefix is not stable).
 - Signer chunk: served by the site as `polyfill-<hash>.js` beside `rolldown-runtime-<hash>.js` under `https://s.mfcdn.nl/build/mf24/assets/`. Current (2026-12-19) chunks: `polyfill-mxtslxy4BAQMlr0d.js` import `{n as e} from "./rolldown-runtime-mxtslxy4DilRcmsr.js"` (the runtime is unchanged from the first v2 build). Export `a` is the request interceptor: call `sign(config, getUri)` where config is an axios-like `{url, method, params, headers, baseURL:'/api/v2'}`; it returns the config with a signed URL and `responseType:"arraybuffer"`. Both runtime and chunk are inlined into one `mangafire-polyfill.js` (runtime wrapper exposes `n`, then `const e = __rt.n`, then the chunk scope, `export default mfMod`). The chunk has an anti-tamper `const e=0; try{e=1}...` probe that esbuild refuses to parse; the vendored copy replaces the function with `return new TypeError(\`Assignment to constant variable.\`)` (same error object). In the current chunk that function is `Mt()` (it was `Ke()` in the first build); only the probe body is changed. The export map stays `{a: Rr, c: ir, i: Ur, n: Yr, o: Er, r: Vr, s: or, t: ii}`.
-- Re-vendoring: fetch `https://mangafire.to/`, read `window.__build` and the `polyfill-*.js`/`rolldown-runtime-*.js` URLs, download both from `s.mfcdn.nl`, strip the import from the polyfill, replace the runtime's `export{s as n,l as r,o as t};` with `return { n: s };`, replace the polyfill's trailing `export{...}` with the returned object `{a: Rr, ...}`, apply the probe patch, and write the same file to `site/public/js/mangafire-polyfill.js`, `shell-mobile/overrides/androidApp/src/main/assets/mangafire-polyfill.js` and `server/client/src/mangafire-polyfill.js` (then `cd server && node client/build.mjs` for `server/public/index.html` + `android/app/src/main/assets/index.html`). Test it in a browser before shipping: an obfuscated chunk can parse but fail at run time.
+- Re-vendoring (automated): `node server/scripts/mangafire-signer.mjs` checks the vendored signer against live `/titles/top` and, when it fails, fetches the current chunks, patches them, validates the candidate before writing, writes the three copies and rebuilds the old web bundle (`--check` only tests; `--repair` forces). The manual steps are: fetch `https://mangafire.to/`, read `window.__build` and the `polyfill-*.js`/`rolldown-runtime-*.js` URLs, download both from `s.mfcdn.nl`, strip the import from the polyfill, replace the runtime's `export{s as n,l as r,o as t};` with `return { n: s };`, replace the polyfill's trailing `export{...}` with the returned object `{a: Rr, ...}`, apply the probe patch, and write the same file to `site/public/js/mangafire-polyfill.js`, `shell-mobile/overrides/androidApp/src/main/assets/mangafire-polyfill.js` and `server/client/src/mangafire-polyfill.js` (then `cd server && node client/build.mjs` for `server/public/index.html` + `android/app/src/main/assets/index.html`). Test it in a browser before shipping: an obfuscated chunk can parse but fail at run time.
 - Responses are encrypted: headers `X-Enc: 1`, `Content-Type: application/octet-stream`. Export `r` (`_readProtectedBody`) decodes the axios-shaped response `{data: ArrayBuffer, status, headers, config}` back into `{data: <whole API JSON body>}` (so callers still read `body.data`). It checks `headers['x-enc']==='1'`; `x-build` is not required.
 - CORS gotcha: mangafire sends `Access-Control-Allow-Origin: *` but does not expose `X-Enc`/`X-Build`, so a cross-origin browser fetch sees only `content-type: application/octet-stream`. The web clients therefore treat octet-stream as protected and supply `headers['x-enc']='1'` themselves before calling `readProtectedBody`.
 - Shapes changed (snake_case, wrapped in `data`): title list `{data:[...], meta:{page,limit,has_more}}`, items use `latest_chapter`, `chapter_updated_at`, `rated_avg`, `poster.{small,medium,large}`; detail adds `synopsis_html`, `rating:{average,count}`, `genres:[{id,name}]`, `themes`, `demographics`, `authors:[{id,name}]`, `mal_id`, `anilist_id`; chapters items `{id (string), number, name, volume, language, type, created_at, updated_at}`, meta `has_more` (no `lastPage`); filter-options returns `{data:{genres:[{id,name}] (numeric ids), types:[{value,label}], statuses:[{value,label}], ...}}`.
@@ -90,4 +90,16 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
   kind: evidence
   summary: "Verified the new signer: Edge harness signed+decrypted all v2 routes; production site /manga/ro8ro rendered title and 120 chapters; phone 52070e9f com.nuviodebug.com 2.0.12 listed trending/title/search/chapters (307)/pages (98) and proxied a page image (200 JPEG 152,665 bytes); web-client.test.mjs 54/54."
   source: "Edge headless, https://sekai-v0ij29.freebuff.site, adb logcat ShellManga + loopback 8787, node --test"
+  affects: [mangafire-api-v2-encrypted, website-on-cloudflare-worker]
+
+- time: 2026-12-20T01:39:07
+  kind: decision
+  summary: "The MangaFire signer now has a self-check and auto-repair script; recorded the command and what a repair does"
+  source: "server/scripts/mangafire-signer.mjs, server/test/mangafire-signer.test.mjs"
+  affects: [mangafire-api-v2-encrypted]
+
+- time: 2026-12-20T01:39:07
+  kind: evidence
+  summary: "2026-12-20: mangafire-signer.mjs --check passed against live mangafire.to (HTTP 200, build dc817a63, first title Overgeared); --repair regenerated all three copies byte-for-byte identical to the committed files and rebuilt the old web bundle with no diff; the script loads the chunk in Node with browser globals and process hidden. New unit tests 5/5 and web-client.test.mjs 54/54 pass."
+  source: "node server/scripts/mangafire-signer.mjs, node --test, live mangafire.to"
   affects: [mangafire-api-v2-encrypted, website-on-cloudflare-worker]

@@ -2,14 +2,12 @@
 slug: roadmap
 title: Roadmap
 role: milestones
-updated: "2026-10-21T03:27:03"
+updated: "2026-12-20T01:38:40"
 ---
 
 # Roadmap
 
-Provisional. The first item is done in the tree and not yet released; the next is
-the one `AGENTS.md` names as the agreed step; the rest are candidates, not
-commitments.
+Provisional. The two grounded items are done; the rest are candidates, not commitments.
 
 ## Milestones
 
@@ -19,9 +17,10 @@ gantt
   dateFormat YYYY-MM-DD
   section Grounded
   Record reads per chapter instead of inferring :done, a0, 2026-10-21, 1d
-  Port the film backend to TMDB on the phone    :a1, 2026-10-21, 14d
+  Port the film backend to TMDB on the phone    :done, a1, 2026-10-21, 14d
+  MangaFire signer self-check and auto-repair   :done, a2, 2026-12-20, 1d
   section Candidate
-  Finish the shelf backfill in one pass         :b1, after a1, 14d
+  Finish the shelf backfill in one pass         :b1, after a2, 14d
   Unify the release scripts behind one command  :b2, after b1, 14d
 ```
 
@@ -29,9 +28,15 @@ gantt
   chapter list come from a stored set of chapter numbers, so a reader who jumps
   is counted by what they opened (see [[manga-read-record]]). The
   trackers keep their own meaning and are told the chapter number.
-- **Port `Fmovies.java` to TMDB.** Stated as the next step in `AGENTS.md`: the
-  Java twin still scrapes f-movies.org and omits the `source` field, so the
-  phone labels films `f-movies`.
+- **Done: port the phone film backend to TMDB.** `shell-mobile/.../Fmovies.java`
+  reads TMDB and offers cinehd's six doors with Vidpro first, the same as Node,
+  and its search response names the source `TMDB`. Only the retired `android/`
+  app (frozen at 1.0.42) still scrapes f-movies.org.
+- **Done: MangaFire signer self-check and auto-repair.**
+  `server/scripts/mangafire-signer.mjs` signs a real listing request with the
+  vendored signer, and when mangafire.to rotates its build key it fetches the
+  new chunks, validates them, writes the three copies and rebuilds the old web
+  bundle (see [[mangafire-api-v2-encrypted]]).
 - **Candidates.** Measuring a long imported shelf in one pass instead of fifteen
   rows per visit, and unifying the two publish scripts so a phone release cannot
   be half-published again (see [[phone-release-is-two-publishes]]).

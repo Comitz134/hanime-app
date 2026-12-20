@@ -99,7 +99,7 @@ must name the version code just built.
 ## The films & series area speaks TMDB
 
 The `/api/fmovies/*` route family is the contract every client answers — the
-web bundle, the addon, the desktop window and `android/…/Fmovies.java` — so the
+web bundle, the addon, the desktop window and `shell-mobile/…/Fmovies.java` — so the
 prefix keeps its old name even though the source behind it is no longer
 f-movies.org. `server/src/fmovies.mjs` reads TMDB's public API (the key comes
 from `TMDB_API_KEY`, else the one cinehd.vc's own bundle ships) and offers
@@ -128,12 +128,12 @@ ending in `.m3u8` (the resolver recognises a manifest **by content** —
 `playlistBody` in `browser.mjs`, reading the bodies of page-shaped XHRs only,
 never media).
 
-**The two backends are not in step yet.** Node answers TMDB + the six doors;
-the Java twin still scrapes f-movies.org. Both answer the same shapes, and the
-search response's `source` field is what the client prints (the Java side omits
-it, so the phone still says `f-movies` instead of inheriting the new label).
-Porting `Fmovies.java` is the next step for the phone, and `FmoviesTest` moves
-with it.
+**The phone and Node backends are in step.** `shell-mobile/…/Fmovies.java`
+reads TMDB and offers the same six cinehd doors with Vidpro first; its search
+response's `source` field names `TMDB`, as Node does. Only the retired `android/`
+app (frozen at 1.0.42) still scrapes f-movies.org; it is out of scope.
+`FmoviesTest` pins the TMDB/cinehd shape on the JVM.
+
 
 ## Where things are
 
@@ -147,6 +147,7 @@ with it.
 | `server/src/fmovies.mjs` | the films & series area: TMDB for catalog, details and episodes, the six cinehd doors for playback — see the note below |
 | `server/scripts/publish-desktop.mjs` | builds, zips and publishes a desktop release (the window's update source) |
 | `server/scripts/publish-apk.mjs`, `publish-github.mjs` | the same for the phone app |
+| `server/scripts/mangafire-signer.mjs` | checks the vendored MangaFire signer and, when mangafire.to rotates its build key, re-vendors all copies and rebuilds the old web bundle (`--check` only tests, `--repair` forces) |
 | `docs/loading-surfaces/` | screenshots of every screen the client draws while it waits, taken from the client's own code (`node docs/loading-surfaces/build.mjs`) — see its README |
 | `tools/update-fixture.mjs` | a loopback stand-in for the release API and its downloads, for exercising the updater without publishing |
 | `tools/click-at.ps1` | clicks at a point measured from a window's own corner — how the update banner's button is pressed on a build that has no harness for it |

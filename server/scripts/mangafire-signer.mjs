@@ -1,0 +1,560 @@
+#!/usr/bin/env node
+// Self-check and auto-repair for the vendored MangaFire v2 signer.
+//
+//   node server/scripts/mangafire-signer.mjs            check, and repair when broken
+//   node server/scripts/mangafire-signer.mjs --check    check only (exit 1 when broken)
+//   node server/scripts/mangafire-signer.mjs --repair   re-vendor from the live site, then check
+//
+// MangaFire's API v2 signs every listing request with a `vrf` token minted by
+// its own polyfill chunk, and encrypts the answer. The token belongs to the
+// current site build: when mangafire.to ships a new build, the old vendored
+// chunk starts answering
+//   `403 {"message":"This page is out of date. Reload it.","code":"key_retired"}`
+//
+// The check loads the vendored signer in a small browser-like sandbox, signs a
+// real /titles/top request, fetches it, decrypts the answer and reads the first
+// title. When that fails, repair fetches the site's home page, downloads the
+// current polyfill-*.js and the rolldown-runtime-*.js it imports, inlines them
+// into one ES module (with the anti-tamper probe patched so esbuild can parse
+// it), checks the candidate before touching the tree, writes the three copies
+// and rebuilds the old web client bundle.
+//
+// The phone app carries its own copy of the same file
+// (shell-mobile/overrides/androidApp/src/main/assets/mangafire-polyfill.js);
+// a repair updates it in the tree, and the next phone release picks it up.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SERVER = path.resolve(HERE, '..');
+const REPO = path.resolve(SERVER, '..');
+
+export const ORIGIN = 'https://mangafire.to';
+export const API_PATH = '/api/v2';
+
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const TIMEOUT_MS = 15_000;
+
+/** Every copy of the vendored signer, in the order a repair writes them. */
+export const TARGETS = [
+  'site/public/js/mangafire-polyfill.js',
+  'shell-mobile/overrides/androidApp/src/main/assets/mangafire-polyfill.js',
+  'server/client/src/mangafire-polyfill.js',
+];
+
+const HEADER = `// mangafire-polyfill.js — vendored from mangafire.to (site build mf24).
+//
+// Their API signs requests with a \`vrf\` token and answers them encrypted
+// (\`X-Enc: 1\`, application/octet-stream). Both jobs live in this chunk of
+// their own bundle (served as polyfill-*.js), an obfuscated module that runs
+// only in a browser. Two of its exports are used:
+//
+//   .a  the request interceptor: sign(config, getUri) returns the config with
+//       its URL rewritten to carry the \`vrf\` token and responseType set to
+//       'arraybuffer';
+//   .r  the response decoder: readProtectedBody({data, status, headers, config})
+//       turns the encrypted bytes back into {data: JSON}.
+//
+// The chunk imports a tiny helper from rolldown-runtime-*.js. Both modules are
+// inlined here, each in its own scope, so the file is one self-contained ES
+// module with a default export and no top-level single-letter bindings (those
+// would collide with the rest of the web-client bundle inside esbuild).
+// If mangafire rotates their build, re-vendor this file from their chunks.
+`;
+
+// ------------------------------------------------------------- pure transforms
+
+/**
+ * Pull the site build hash and the polyfill chunk URL out of mangafire.to's
+ * home page. The home HTML is small and names the chunk in a modulepreload
+ * link; the runtime chunk is found from the polyfill's own import instead.
+ */
+export function parseHome(html) {
+  const text = String(html ?? '');
+  const build = /__build\s*=\s*["']([A-Za-z0-9]+)["']/.exec(text)?.[1] ?? null;
+  const m = /(?:https?:)?\/\/[^"'\s<]*\/build\/[^"'\s<]*?polyfill-[A-Za-z0-9_-]+\.js|\/build\/[^"'\s<]*?polyfill-[A-Za-z0-9_-]+\.js/.exec(text);
+  if (!m) {
+    throw new Error('no polyfill-*.js URL found in the mangafire.to home page — site layout changed');
+  }
+  let polyfillUrl = m[0];
+  if (polyfillUrl.startsWith('//')) polyfillUrl = 'https:' + polyfillUrl;
+  else if (polyfillUrl.startsWith('/')) polyfillUrl = ORIGIN + polyfillUrl;
+  return { build, polyfillUrl };
+}
+
+const TRAILING_EXPORT_RE = /export\s*\{([^}]*)\}\s*;?\s*$/;
+
+/** Parse the `{ local as exported, ... }` list of a trailing export statement. */
+export function parseTrailingExport(source, what = 'chunk') {
+  const m = TRAILING_EXPORT_RE.exec(String(source ?? ''));
+  if (!m) throw new Error(`${what}: no trailing export{...} found — chunk layout changed`);
+  const list = m[1]
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((spec) => {
+      const parts = spec.split(/\s+as\s+/);
+      if (parts.length === 1) return { local: parts[0], exported: parts[0] };
+      if (parts.length === 2) return { local: parts[0], exported: parts[1] };
+      throw new Error(`${what}: cannot parse export "${spec}"`);
+    });
+  return list;
+}
+
+const PROBE_RE =
+  /([A-Za-z_$][\w$]*)\(\)\{const ([A-Za-z_$][\w$]*)=0;try\{\2=1\}catch\(([A-Za-z_$][\w$]*)\)\{return \3\}return TypeError\(`Assignment to constant variable\.`\)\}/g;
+
+/**
+ * Turn the site's two chunks into the single vendored ES module.
+ *
+ * - the runtime's `export{s as n,...}` becomes `return { n: s };` and is
+ *   wrapped as `__rt`, because the polyfill chunk imports `n as e` and the
+ *   module body then uses the single-letter helper as `e`;
+ * - the polyfill's leading runtime import and trailing export are replaced by
+ *   the same in-scope aliases and a `return { a, r, ... }` object;
+ * - the anti-tamper probe (`const e=0;try{e=1}`) is replaced by the same
+ *   TypeError it returns at run time, because esbuild refuses to parse an
+ *   assignment to a const in the same scope. Only the probe body changes.
+ */
+export function buildVendored(runtimeSource, polyfillSource) {
+  const runtime = String(runtimeSource ?? '');
+  const polyfill = String(polyfillSource ?? '');
+
+  const runtimeExports = parseTrailingExport(runtime, 'rolldown runtime');
+  const runtimeN = runtimeExports.find((e) => e.exported === 'n');
+  if (!runtimeN) throw new Error('rolldown runtime no longer exports `n` — chunk layout changed');
+  const runtimeBody = runtime.replace(TRAILING_EXPORT_RE, `return { n: ${runtimeN.local} };`);
+
+  const importMatch = /^import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["'];?/.exec(polyfill);
+  if (!importMatch) throw new Error('polyfill chunk no longer imports the rolldown runtime — layout changed');
+  if (!/\bn\s+as\s+e\b/.test(importMatch[1])) {
+    throw new Error('polyfill chunk no longer binds the runtime helper as `e` — layout changed');
+  }
+  const runtimeImport = importMatch[2];
+
+  let body = polyfill.slice(importMatch[0].length).replace(/^\s+/, '');
+  const polyfillExports = parseTrailingExport(body, 'polyfill chunk');
+  for (const needed of ['a', 'r']) {
+    if (!polyfillExports.some((e) => e.exported === needed)) {
+      throw new Error(`polyfill chunk no longer exports \`${needed}\` — layout changed`);
+    }
+  }
+  const returnMap = polyfillExports.map((e) => `${e.exported}: ${e.local}`).join(', ');
+  body = body.replace(TRAILING_EXPORT_RE, `return { ${returnMap} };`);
+
+  let patched = 0;
+  body = body.replace(PROBE_RE, (_m, fn) => {
+    patched += 1;
+    return `${fn}(){return new TypeError(\`Assignment to constant variable.\`)}`;
+  });
+  if (patched !== 1) {
+    throw new Error(`expected one anti-tamper probe to patch, found ${patched} — chunk layout changed`);
+  }
+
+  const text = `${HEADER}const mfMod = (() => {\nconst __rt = (() => {\n${runtimeBody}\n})();\nconst e = __rt.n;\n${body}\n})();\n\nexport default mfMod;\n`;
+  return { text, runtimeImport, exports: polyfillExports.map((e) => e.exported) };
+}
+
+// ------------------------------------------------------------- browser sandbox
+
+let sandboxInstalled = false;
+
+/**
+ * The chunk expects browser globals and breaks itself when it sees Node's
+ * `process`. These stubs are enough for it to load and sign; `process` is
+ * hidden only while the module is being imported (see loadSigner).
+ */
+function installBrowserGlobals() {
+  if (sandboxInstalled) return;
+  sandboxInstalled = true;
+  const el = () => ({
+    style: {},
+    setAttribute() {},
+    appendChild() {},
+    removeChild() {},
+    addEventListener() {},
+    removeEventListener() {},
+    getContext: () => null,
+    getBoundingClientRect: () => ({ width: 0, height: 0, top: 0, left: 0 }),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    innerHTML: '',
+    textContent: '',
+    className: '',
+    id: '',
+  });
+  globalThis.window = globalThis;
+  globalThis.self = globalThis;
+  globalThis.top = globalThis;
+  globalThis.parent = globalThis;
+  globalThis.location = {
+    origin: ORIGIN,
+    href: ORIGIN + '/',
+    hostname: 'mangafire.to',
+    protocol: 'https:',
+    pathname: '/',
+    search: '',
+    hash: '',
+  };
+  globalThis.document = {
+    createElement: el,
+    createElementNS: el,
+    documentElement: el(),
+    body: el(),
+    head: el(),
+    addEventListener() {},
+    removeEventListener() {},
+    cookie: '',
+    referrer: '',
+    title: '',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementsByTagName: () => [],
+    readyState: 'complete',
+  };
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {
+      appCodeName: 'Mozilla',
+      userAgent: UA,
+      language: 'en-US',
+      languages: ['en-US'],
+      platform: 'Win32',
+      plugins: [],
+      mimeTypes: [],
+    },
+    configurable: true,
+  });
+  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {}, clear() {}, key: () => null, length: 0 };
+  globalThis.sessionStorage = globalThis.localStorage;
+  class XMLHttpRequest {
+    open() {}
+    send() {}
+    setRequestHeader() {}
+    abort() {}
+    addEventListener() {}
+    removeEventListener() {}
+    getAllResponseHeaders() {
+      return '';
+    }
+  }
+  globalThis.XMLHttpRequest = XMLHttpRequest;
+  globalThis.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  };
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  };
+}
+
+/** Import one vendored file fresh (cache-busted) inside the sandbox. */
+export async function loadSigner(file) {
+  installBrowserGlobals();
+  const url = pathToFileURL(file).href + '?v=' + Date.now() + '-' + Math.random().toString(36).slice(2);
+  const savedProcess = globalThis.process;
+  try {
+    Object.defineProperty(globalThis, 'process', { value: undefined, configurable: true });
+    const mod = await import(url);
+    return mod.default;
+  } finally {
+    Object.defineProperty(globalThis, 'process', { value: savedProcess, configurable: true });
+  }
+}
+
+// -------------------------------------------------------------------- the check
+
+function encodeParams(params) {
+  const out = [];
+  const put = (k, v) => out.push(encodeURIComponent(k) + '=' + encodeURIComponent(v == null ? '' : v));
+  Object.keys(params).forEach((k) => {
+    const v = params[k];
+    if (Array.isArray(v)) v.forEach((x) => put(k + '[]', x));
+    else if (v && typeof v === 'object') Object.keys(v).forEach((s) => put(k + '[' + s + ']', v[s]));
+    else put(k, v);
+  });
+  return out.join('&');
+}
+
+/** getUri the way axios builds it — the signed and sent query must agree. */
+function getUri(cfg) {
+  let uri = (cfg.baseURL || '') + (cfg.url || '');
+  const qs = encodeParams(cfg.params || {});
+  if (qs) uri += (uri.indexOf('?') >= 0 ? '&' : '?') + qs;
+  return uri;
+}
+
+function absolute(signedUrl) {
+  if (!signedUrl) return '';
+  if (signedUrl.startsWith(API_PATH)) return ORIGIN + signedUrl;
+  const u = new URL(signedUrl, ORIGIN);
+  return ORIGIN + u.pathname + u.search;
+}
+
+/**
+ * Sign one real listing request with the vendored file at `signerFile`, fetch
+ * it from mangafire.to, decrypt the answer and read the first title.
+ *
+ * Returns `{ ok: true, status, build, count, first }` or
+ * `{ ok: false, reason, status?, network? }`. Never throws for an upstream
+ * or signer failure — the caller decides whether to repair.
+ */
+export async function checkSigner(signerFile, { fetchImpl = fetch } = {}) {
+  let signer;
+  try {
+    signer = await loadSigner(signerFile);
+  } catch (e) {
+    return { ok: false, reason: `signer failed to load: ${e?.message ?? e}` };
+  }
+  if (!signer || typeof signer.a !== 'function') {
+    return { ok: false, reason: 'signer has no .a (sign) export' };
+  }
+  if (typeof signer.r !== 'function') {
+    return { ok: false, reason: 'signer has no .r (decode) export' };
+  }
+
+  const config = {
+    url: '/titles/top',
+    method: 'get',
+    params: { page: 1, limit: 1 },
+    headers: { Accept: 'application/json' },
+    baseURL: API_PATH,
+  };
+  let signed;
+  try {
+    signed = await signer.a(config, getUri);
+  } catch (e) {
+    return { ok: false, reason: `signer threw while signing: ${e?.message ?? e}` };
+  }
+  let signedUrl = '';
+  try {
+    signedUrl = absolute(signed && signed.url ? String(signed.url) : '');
+  } catch {
+    signedUrl = '';
+  }
+  if (!signedUrl) return { ok: false, reason: 'signer returned no URL' };
+
+  let res;
+  try {
+    res = await fetchImpl(signedUrl, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (e) {
+    return { ok: false, network: true, reason: `request failed: ${e?.message ?? e}` };
+  }
+
+  const buf = await res.arrayBuffer();
+  const headers = {};
+  for (const name of ['content-type', 'x-enc', 'x-build']) {
+    const value = res.headers.get(name);
+    if (value !== null) headers[name] = value;
+  }
+
+  if (!res.ok) {
+    let detail = '';
+    try {
+      detail = new TextDecoder().decode(buf).replace(/\s+/g, ' ').trim().slice(0, 200);
+    } catch {
+      /* keep the empty detail */
+    }
+    return {
+      ok: false,
+      status: res.status,
+      reason: `upstream HTTP ${res.status}${detail ? ': ' + detail : ''}`,
+    };
+  }
+
+  try {
+    const protectedAnswer =
+      headers['x-enc'] === '1' || (headers['content-type'] || '').toLowerCase().includes('octet-stream');
+    let payload;
+    if (protectedAnswer) {
+      // Their CORS does not expose X-Enc to browsers; the decoder checks it,
+      // so supply it when the content type already said the body is protected.
+      if (!headers['x-enc']) headers['x-enc'] = '1';
+      const decoded = await signer.r({
+        data: buf,
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+        config: {
+          ...(signed || {}),
+          url: signedUrl,
+          method: 'get',
+          headers: { Accept: 'application/json' },
+          baseURL: API_PATH,
+          responseType: 'arraybuffer',
+        },
+      });
+      payload = decoded && decoded.data;
+    } else {
+      payload = JSON.parse(new TextDecoder().decode(buf));
+    }
+    const items = payload && (payload.data ?? payload.items);
+    if (items === undefined || items === null) {
+      return { ok: false, status: res.status, reason: 'answer has no data (token or shape changed)' };
+    }
+    const count = Array.isArray(items) ? items.length : 0;
+    const first = Array.isArray(items) && items[0] ? String(items[0].title ?? items[0].name ?? '') : '';
+    return { ok: true, status: res.status, build: res.headers.get('x-build') || null, count, first };
+  } catch (e) {
+    return { ok: false, status: res.status, reason: `could not read the answer: ${e?.message ?? e}` };
+  }
+}
+
+// ------------------------------------------------------------------- the repair
+
+/** Fetch the home page and the current signer chunks it names. */
+export async function fetchSignerSources({ fetchImpl = fetch, log = () => {} } = {}) {
+  const homeRes = await fetchImpl(ORIGIN + '/', {
+    headers: { 'user-agent': UA },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!homeRes.ok) throw new Error(`mangafire.to home page -> HTTP ${homeRes.status}`);
+  const html = await homeRes.text();
+  const { build, polyfillUrl } = parseHome(html);
+  log(`site build ${build ?? '(no __build)'}, signer ${polyfillUrl}`);
+
+  const polyRes = await fetchImpl(polyfillUrl, {
+    headers: { 'user-agent': UA, referer: ORIGIN + '/' },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!polyRes.ok) throw new Error(`${polyfillUrl} -> HTTP ${polyRes.status}`);
+  const polyfillSource = await polyRes.text();
+
+  const imp = /^import\s*\{[^}]*\}\s*from\s*["']([^"']+)["']/.exec(polyfillSource);
+  if (!imp) throw new Error('polyfill chunk has no runtime import — layout changed');
+  const runtimeUrl = new URL(imp[1], polyfillUrl).href;
+  const rtRes = await fetchImpl(runtimeUrl, {
+    headers: { 'user-agent': UA, referer: ORIGIN + '/' },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!rtRes.ok) throw new Error(`${runtimeUrl} -> HTTP ${rtRes.status}`);
+  const runtimeSource = await rtRes.text();
+
+  return { build, polyfillUrl, runtimeUrl, polyfillSource, runtimeSource };
+}
+
+/** Check a candidate module from a temp file, before it can replace anything. */
+export async function validateCandidate(text, { fetchImpl = fetch } = {}) {
+  const tmp = path.join(
+    os.tmpdir(),
+    `sekai-mangafire-signer-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.mjs`,
+  );
+  fs.writeFileSync(tmp, text);
+  try {
+    return await checkSigner(tmp, { fetchImpl });
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+/**
+ * Fetch the live chunks, build the vendored module, verify it before writing,
+ * write the three copies, rebuild the old web client bundle and verify the
+ * written file once more.
+ */
+export async function repair({ repo = REPO, log = () => {}, fetchImpl = fetch, rebuild = true } = {}) {
+  const sources = await fetchSignerSources({ fetchImpl, log });
+  const built = buildVendored(sources.runtimeSource, sources.polyfillSource);
+  log(`built candidate (runtime import ${built.runtimeImport}, exports ${built.exports.join(', ')})`);
+
+  const candidate = await validateCandidate(built.text, { fetchImpl });
+  if (!candidate.ok) {
+    throw new Error(`the freshly vendored signer does not pass the check: ${candidate.reason}`);
+  }
+  log(`candidate OK — HTTP ${candidate.status}, build ${candidate.build ?? 'unknown'}, first title "${candidate.first}"`);
+
+  for (const rel of TARGETS) {
+    const file = path.join(repo, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, built.text);
+    log(`wrote ${rel} (${Buffer.byteLength(built.text)} bytes)`);
+  }
+
+  if (rebuild) {
+    const buildScript = path.join(repo, 'server/client/build.mjs');
+    if (fs.existsSync(buildScript)) {
+      log('rebuilding the old web client bundle ...');
+      execFileSync(process.execPath, [buildScript], { cwd: path.join(repo, 'server'), stdio: 'inherit' });
+    }
+  }
+
+  const final = await checkSigner(path.join(repo, TARGETS[0]), { fetchImpl });
+  if (!final.ok) throw new Error(`the repaired signer still fails the check: ${final.reason}`);
+  return { ...final, siteBuild: sources.build, files: TARGETS };
+}
+
+// ----------------------------------------------------------------------- cli
+
+function usage() {
+  console.log(`usage: node server/scripts/mangafire-signer.mjs [--check | --repair]
+
+  (no flag)   check the vendored signer; if it is broken, repair it from the live site
+  --check     only check; exit 1 when broken, change nothing
+  --repair    re-vendor from the live site even when the check passes
+  --help      show this text`);
+}
+
+async function main() {
+  const args = new Set(process.argv.slice(2));
+  if (args.has('--help') || args.has('-h')) {
+    usage();
+    return;
+  }
+  const checkOnly = args.has('--check');
+  const force = args.has('--repair');
+  const siteFile = path.join(REPO, TARGETS[0]);
+
+  console.log(`mangafire-signer: checking ${TARGETS[0]} ...`);
+  const first = await checkSigner(siteFile);
+  if (first.ok) {
+    console.log(
+      `mangafire-signer: OK — HTTP ${first.status}, build ${first.build ?? 'unknown'}, first title "${first.first}"`,
+    );
+    if (!force) return;
+    console.log('mangafire-signer: --repair given — re-vendoring from the live site ...');
+  } else {
+    console.log(`mangafire-signer: BROKEN — ${first.reason}`);
+    if (checkOnly) {
+      process.exitCode = 1;
+      return;
+    }
+    if (first.network) {
+      console.error('mangafire-signer: the request to mangafire.to failed; cannot check or repair without the network');
+      process.exitCode = 1;
+      return;
+    }
+    console.log('mangafire-signer: repairing from the live site ...');
+  }
+
+  try {
+    const result = await repair({ log: (m) => console.log('mangafire-signer: ' + m) });
+    console.log(
+      `mangafire-signer: repaired — now HTTP ${result.status}, build ${result.build ?? 'unknown'}, first title "${result.first}"`,
+    );
+    console.log(
+      `mangafire-signer: site build ${result.siteBuild ?? 'unknown'}; wrote ${result.files.join(', ')} and rebuilt the old web client bundle`,
+    );
+  } catch (e) {
+    console.error(`mangafire-signer: repair failed — ${e?.message ?? e}`);
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => {
+    console.error(`mangafire-signer: ${e?.message ?? e}`);
+    process.exitCode = 1;
+  });
+}
