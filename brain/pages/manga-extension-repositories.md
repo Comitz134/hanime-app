@@ -6,7 +6,7 @@ status: active
 tags: [manga, sources, mihon, extensions, settings]
 created: "2026-10-23T22:32:36"
 updated: "2026-10-27T18:42:37"
-updated: "2026-12-20T05:28:31"
+updated: "2026-12-20T06:01:10"
 ---
 
 
@@ -50,6 +50,10 @@ After the Injekt fix, same phone and the same enabled sources (ComicK, MangaDex,
 ## One update at a time per manga
 
 Newer Keiyoushi sources guard `Generated.getMangaUpdate` and throw `IllegalStateException: getMangaUpdate must not be called concurrently for same manga` when two calls for the same manga overlap. The title page asks `/manga/title.json` and `/manga/chapters.json` together, and both routes call `getMangaUpdate` on the shared source instance, so opening or migrating to an extension title failed with HTTP 502 and that message. `MihonExtensions` now wraps both calls in one of 64 striped `Mutex` locks keyed by package, source id and manga URL. The second call waits instead of failing; native and script sources still fetch title and chapters together. On 2.0.17 two concurrent requests to Asura Scans gave title 200 and chapters 502 with that message; on 2.0.18 (52070e9f) four concurrent pairs across Asura Scans and Thunder Scans all gave 200 with real chapter counts (290 and 24) and no matching logcat line.
+
+## Chapter numbers can live only in the chapter name
+
+Asura Scans, Thunder Scans and Manhwa18.cc leave `SChapter.chapter_number` at -1 and put the number in `name` (`Chapter 289 - ...`). `MihonExtensions.chapterNumber` returned an empty string, so every row drew "Chapter ", the read record could not mark a row, and the title length fell back to the row count. On 2.0.19 `MihonExtensions.chapterNumber` falls back to `sourceChapterNumber(name, url)` in `MangaApi.kt`: it takes a labelled number (`Chapter`, `Ch.`, `Episode`) from the name or URL, or a bare number (`#7`, `12.5`), and leaves labels like `Extra 1` blank so they do not merge with chapter 1 in the duplicate rule. Verified on 52070e9f: Asura Scans `Solo Max-Level Newbie` returned 289..0 for all 290 rows, Thunder Scans 24..1 for all 24, Manhwa18.cc 206..0 for all 207, and the phone title screen drew `Chapter 178` and `Chapter 177`.
 
 ## What it does not do
 
@@ -113,3 +117,15 @@ Newer Keiyoushi sources guard `Generated.getMangaUpdate` and throw `IllegalState
   summary: "MihonExtensions serialises getMangaUpdate per manga (64 striped Mutex locks keyed by package, source id and URL) so the title page's parallel details and chapters requests wait instead of throwing; fixed the post-migrate crash in 2.0.18"
   source: "MihonExtensions.kt, concurrent title/chapters test on 52070e9f (2.0.17: 200/502, 2.0.18: 200/200 x4)"
   affects: [manga-extension-repositories, manga-reader-panel-and-migration]
+
+- time: 2026-12-20T06:01:10
+  kind: decision
+  summary: Record chapter-number fallback for extensions that leave the field at -1 and put the number only in the name
+  source: "MihonExtensions.kt, MangaApi.kt, 2.0.19 on 52070e9f"
+  affects: [manga-extension-repositories]
+
+- time: 2026-12-20T06:01:10
+  kind: decision
+  summary: "Extension chapters get their number from the chapter name or URL when chapter_number is -1, so Asura Scans, Thunder Scans and Manhwa18.cc rows show their numbers instead of a blank; labels without a number stay blank"
+  source: "MihonExtensions.chapterNumber, sourceChapterNumber, 2.0.19 on 52070e9f (Asura 290/290, Thunder 24/24, Manhwa18 207/207 numbered)"
+  affects: [manga-extension-repositories, manga-length-is-last-chapter-number, manga-read-record]

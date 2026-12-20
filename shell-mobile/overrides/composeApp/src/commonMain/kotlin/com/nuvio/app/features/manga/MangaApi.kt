@@ -160,6 +160,27 @@ internal fun chapterNumberValue(number: String): Double? {
 }
 
 /**
+ * The chapter number an extension left in its chapter name.
+ *
+ * Asura Scans, Thunder Scans and Manhwa18.cc put the number in `name`
+ * (`Chapter 289 - ...`) and leave the numeric field at -1. Without this, every
+ * row had a blank number: the title page drew "Chapter ", the read record could
+ * not mark a row, and the total fell back to the row count. Take a labelled
+ * number from the name or URL first; a bare number is also a number. A label
+ * such as `Extra 1` is not, so it cannot merge with chapter 1 in the duplicate
+ * rule.
+ */
+internal fun sourceChapterNumber(name: String, url: String = ""): String {
+    val text = listOf(name, url).filter { it.isNotBlank() }.joinToString(" ")
+    val labelled = Regex(
+        """\b(?:chapter|chap\.?|ch\.?|episode|ep\.?)\s*#?\s*[-_:/]?\s*(\d+(?:[.,]\d+)?)""",
+        RegexOption.IGNORE_CASE,
+    ).find(text)
+    val bare = Regex("""^#?\s*(\d+(?:[.,]\d+)?)$""").find(name.trim())
+    return (labelled ?: bare)?.groupValues?.get(1)?.replace(',', '.') ?: ""
+}
+
+/**
  * How many chapters a record of read marks claims, in whole chapters.
  *
  * The record holds numbers, and reading `167` and then `167.1` is one chapter

@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.source.SourceFactory
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
+import com.nuvio.app.features.manga.sourceChapterNumber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -360,7 +361,7 @@ object MihonExtensions {
 
     private fun chapterNumber(chapter: SChapter): String {
         val number = chapter.chapter_number
-        if (number < 0f) return ""
+        if (number < 0f || !number.isFinite()) return sourceChapterNumber(chapter.name, chapter.url)
         val whole = number.toInt()
         return if (number == whole.toFloat()) whole.toString()
         else String.format(Locale.US, "%.1f", number).trimEnd('0').trimEnd('.')

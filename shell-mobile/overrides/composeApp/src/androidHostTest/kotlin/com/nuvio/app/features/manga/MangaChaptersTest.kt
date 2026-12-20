@@ -152,4 +152,28 @@ class MangaChaptersTest {
         // A label belongs to no numbered chapter and is counted as itself.
         assertEquals(2, readChapterWholeCount(setOf("Extra", "Special")))
     }
+
+    @Test
+    fun `extension chapters with the number only in the name get their number`() {
+        // Asura Scans, Thunder Scans and Manhwa18.cc leave the numeric field
+        // empty and put the number in the name, so the title page drew
+        // "Chapter " on every row.
+        assertEquals("289", sourceChapterNumber("Chapter 289 - Unique Holy Spear: White Night (2)"))
+        assertEquals("24", sourceChapterNumber("Chapter 24"))
+        assertEquals("167.5", sourceChapterNumber("Chapter 167.5"))
+        assertEquals("12.5", sourceChapterNumber("Ch. 12.5"))
+        assertEquals("5", sourceChapterNumber("Episode 5"))
+        assertEquals("0", sourceChapterNumber("Chapter 0 - The Beginning of Everything"))
+        assertEquals("206", sourceChapterNumber("", "/webtoon/worn-and-torn-newbie/chapter-206"))
+        assertEquals("7", sourceChapterNumber("#7"))
+    }
+
+    @Test
+    fun `a label that only looks like a number stays a label`() {
+        // Treating `Extra 1` as chapter 1 would make the duplicate rule hide one
+        // of the two rows.
+        assertEquals("", sourceChapterNumber("Extra 1"))
+        assertEquals("", sourceChapterNumber("Special"))
+        assertEquals("", sourceChapterNumber(""))
+    }
 }
