@@ -5,6 +5,13 @@ import { esc, icon, openModal, toast, applyTheme } from './ui.js';
 import * as store from './store.js';
 import * as account from './account.js';
 import { syncNow } from './account-sync.js';
+import * as mangaSources from './manga-sources.js';
+
+const SOURCE_LANGS = { all: 'Multi', en: 'English', id: 'Indonesian' };
+function sourceLangLabel(lang) {
+  const code = String(lang || 'all');
+  return SOURCE_LANGS[code] || code.toUpperCase();
+}
 
 const THEMES = [
   { id: 'white', name: 'White', bg: '#0D0D0D', accent: '#F5F5F5', accent2: '#9AA0A6' },
@@ -85,7 +92,7 @@ export function renderSettings(root, ctx) {
         <div><div class="t">Sync now</div><div class="d" id="account-note">${esc(syncNote || 'Pull the account\u2019s library, watching, history and manga shelf, and push what this browser has.')}</div></div>
         <button class="btn btn-primary" type="button" id="acc-sync">Sync now</button>
       </div>
-      <p class="acc-small">Not synced, by design: watched episode marks and recent searches stay on this browser. Manga chapters open on mangafire.to; the shelf and last chapter you opened sync, the last page stays on this device.</p>
+      <p class="acc-small">Not synced, by design: watched episode marks and recent searches stay on this browser. The manga shelf and last chapter you opened sync; the last page stays on this device. Manga sources stay on this browser.</p>
     </section>`;
   };
 
@@ -106,7 +113,7 @@ export function renderSettings(root, ctx) {
       <div class="page settings-wrap">
         <div class="page-head">
           <h1 class="page-title">Settings</h1>
-          <p class="page-sub">Account, profiles, appearance, stored data and about this website.</p>
+          <p class="page-sub">Account, profiles, appearance, manga sources, stored data and about this website.</p>
         </div>
 
         ${accountHtml()}
@@ -124,6 +131,12 @@ export function renderSettings(root, ctx) {
                 <span class="name">${t.name}${active === t.id ? icon('check') : ''}</span>
               </button>`).join('')}
           </div>
+        </section>
+
+        <section class="set-card" id="manga-sources-card">
+          <h2>Manga sources</h2>
+          <p class="sub">Keiyoushi extensions for the website. Turn sources on to search them and read their manga pages here.</p>
+          <div id="manga-sources-body"><p class="sub">Loading manga repositories…</p></div>
         </section>
 
         <section class="set-card">
@@ -160,6 +173,7 @@ export function renderSettings(root, ctx) {
 
     wireAccount();
     wireData();
+    paintMangaSources();
 
     root.querySelectorAll('[data-theme-pick]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -169,6 +183,138 @@ export function renderSettings(root, ctx) {
         paint();
       });
     });
+  };
+
+  const openMangaSourcePicker = (repo) => {
+    const modal = openModal(`
+      <div class="modal ms-modal" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div class="head-text">
+            <h2>${esc(repo.name)}</h2>
+            <div class="sub">${repo.extensions.length} manga source${repo.extensions.length === 1 ? '' : 's'} · turn on the ones you want in search and reading.</div>
+          </div>
+          <button class="modal-close" type="button" data-ms-close aria-label="Close">${icon('close')}</button>
+        </div>
+        <div class="field ms-filter">${icon('search')}<input id="ms-filter-input" type="search" autocomplete="off" spellcheck="false" placeholder="Filter sources by name or language…" aria-label="Filter sources"></div>
+        <div class="ms-list" id="ms-list"></div>
+        <div class="modal-actions"><button class="btn btn-primary" type="button" data-ms-done>Done</button></div>
+      </div>`);
+    modal.el.querySelector('[data-ms-close]')?.addEventListener('click', () => modal.close());
+    modal.el.querySelector('[data-ms-done]')?.addEventListener('click', () => modal.close());
+    const filter = modal.el.querySelector('#ms-filter-input');
+    const list = modal.el.querySelector('#ms-list');
+
+    const paintList = () => {
+      const q = String(filter?.value || '').trim().toLowerCase();
+      const all = repo.extensions.slice().sort((a, b) => {
+        const ea = mangaSources.isSourceEnabled(a.id) ? 0 : 1;
+        const eb = mangaSources.isSourceEnabled(b.id) ? 0 : 1;
+        if (ea !== eb) return ea - eb;
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      });
+      const matches = q ? all.filter((e) => `${e.name} ${e.lang} ${e.pkg}`.toLowerCase().includes(q)) : all;
+      const shown = matches.slice(0, 150);
+      if (!matches.length) {
+        list.innerHTML = '<p class="modal-note">No source matches that filter.</p>';
+        return;
+      }
+      list.innerHTML = shown.map((entry) => {
+        const on = mangaSources.isSourceEnabled(entry.id);
+        const warn = entry.contentWarning === 'NSFW' ? ' · 18+' : entry.contentWarning === 'MIXED' ? ' · Mixed' : '';
+        return `<button class="ms-row${on ? ' on' : ''}" type="button" data-ms-source="${esc(entry.id)}" aria-pressed="${on}">
+          <span class="ms-row-main"><span class="n">${esc(entry.name)}</span><span class="s">${esc(sourceLangLabel(entry.lang))}${warn}${entry.version ? ` · v${esc(entry.version)}` : ''}</span></span>
+          <span class="ms-toggle" aria-hidden="true">${on ? icon('check') : ''}</span>
+        </button>`;
+      }).join('') + (matches.length > shown.length ? `<p class="modal-note">Showing ${shown.length} of ${matches.length}. Type to filter more.</p>` : '');
+      list.querySelectorAll('[data-ms-source]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.msSource;
+          const on = !mangaSources.isSourceEnabled(id);
+          mangaSources.setSourceEnabled(id, on);
+          btn.classList.toggle('on', on);
+          btn.setAttribute('aria-pressed', String(on));
+          const toggle = btn.querySelector('.ms-toggle');
+          if (toggle) toggle.innerHTML = on ? icon('check') : '';
+          paintMangaSources();
+        });
+      });
+    };
+    filter?.addEventListener('input', paintList);
+    paintList();
+  };
+
+  const paintMangaSources = async () => {
+    const card = root.querySelector('#manga-sources-card');
+    if (!card || !current()) return;
+    const body = card.querySelector('#manga-sources-body');
+    if (!body) return;
+    if (!body.querySelector('.ms-repos')) body.innerHTML = '<p class="sub">Loading manga repositories…</p>';
+    let repos;
+    try {
+      repos = await mangaSources.mangaRepositories();
+    } catch (e) {
+      repos = [];
+    }
+    if (!current() || !card.isConnected || !body.isConnected) return;
+    body.innerHTML = `
+      <div class="ms-repos">
+        ${repos.map((repo, i) => `<div class="set-row ms-repo">
+          <div><div class="t">${esc(repo.name)}${repo.seeded ? ' <span class="badge">Seeded</span>' : ''}</div>
+            <div class="d">${repo.error ? esc(repo.error) : `${repo.count} extension${repo.count === 1 ? '' : 's'} · ${repo.enabled} on`}${repo.seeded ? '' : ` · ${esc(repo.url)}`}</div></div>
+          <div class="ms-repo-actions">
+            ${repo.count ? `<button class="btn btn-soft" type="button" data-ms-manage="${i}">Choose sources</button>` : ''}
+            ${repo.seeded ? '' : `<button class="btn btn-danger" type="button" data-ms-remove="${i}">Remove</button>`}
+          </div>
+        </div>`).join('')}
+      </div>
+      <div class="ms-add">
+        <input class="input" type="url" id="ms-repo-url" placeholder="https://example.com/index.json" aria-label="Repository URL">
+        <button class="btn btn-soft" type="button" id="ms-repo-add">Add repository</button>
+      </div>
+      <div class="acc-note" id="ms-repo-note" hidden></div>
+      <p class="acc-small">Keiyoushi's own repository holds Android extensions, which a browser cannot run. The seeded Keiyoushi (web port) is Tsuyoushi: the same Keiyoushi sources rebuilt in browser JavaScript. MangaFire stays available for catalogues; for pages that load here, use an enabled web source.</p>`;
+
+    const note = body.querySelector('#ms-repo-note');
+    const showNote = (text, isError) => {
+      if (!note) return;
+      note.textContent = text || '';
+      note.hidden = !text;
+      note.classList.toggle('error', !!isError);
+    };
+    body.querySelectorAll('[data-ms-manage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const repo = repos[Number(btn.dataset.msManage)];
+        if (repo) openMangaSourcePicker(repo);
+      });
+    });
+    body.querySelectorAll('[data-ms-remove]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const repo = repos[Number(btn.dataset.msRemove)];
+        if (!repo) return;
+        mangaSources.removeMangaRepo(repo.url);
+        toast('Repository removed');
+        paintMangaSources();
+      });
+    });
+    const addBtn = body.querySelector('#ms-repo-add');
+    const input = body.querySelector('#ms-repo-url');
+    const add = async () => {
+      if (!input || !addBtn) return;
+      const url = input.value.trim();
+      if (!url) { input.focus(); return; }
+      addBtn.disabled = true;
+      showNote('Checking repository…', false);
+      try {
+        await mangaSources.addMangaRepo(url);
+        toast('Repository added');
+        await paintMangaSources();
+      } catch (e) {
+        addBtn.disabled = false;
+        showNote((e && e.message) || 'Could not add this repository.', true);
+      }
+    };
+    addBtn?.addEventListener('click', add);
+    input?.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
   };
 
   const wireAccount = () => {

@@ -387,7 +387,7 @@ h1, h2, h3, p { margin: 0; }
   transition: transform .22s var(--ease), box-shadow .22s var(--ease);
 }
 .card:hover .card-poster { transform: scale(1.045); box-shadow: 0 12px 28px rgba(0, 0, 0, .45); }
-.card-poster img { width: 100%; height: 100%; object-fit: cover; }
+.card-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .card-poster .ph {
   width: 100%; height: 100%;
   display: grid; place-items: center; padding: 12px;
@@ -679,6 +679,30 @@ h1, h2, h3, p { margin: 0; }
 .set-card { margin-top: 16px; padding: 22px 24px; border-radius: 24px; background: var(--surface); }
 .set-card h2 { font-size: 20px; line-height: 26px; font-weight: 700; }
 .set-card .sub { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.ms-repo-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.ms-add { display: flex; gap: 10px; margin-top: 14px; }
+.ms-add .input { flex: 1; min-width: 0; }
+.ms-add .btn { flex: none; }
+.ms-modal { width: min(620px, 100%); }
+.ms-filter { margin-bottom: 12px; background: var(--card); }
+.ms-list { display: flex; flex-direction: column; gap: 6px; max-height: min(46vh, 430px); overflow: auto; padding-right: 4px; }
+.ms-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 11px 14px; border-radius: 14px;
+  background: var(--card); color: var(--text); text-align: left;
+  border: 1px solid transparent;
+  transition: background .16s, border-color .16s;
+}
+.ms-row:hover { background: #2B2B2B; }
+.ms-row.on { border-color: var(--focus-ring); }
+.ms-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ms-row .n { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-row .s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-toggle { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(255, 255, 255, .08); color: var(--on-accent); }
+.ms-row.on .ms-toggle { background: var(--accent); color: var(--on-accent); }
+.ms-toggle svg { width: 16px; height: 16px; }
+.ms-list .modal-note { text-align: center; }
+.manga-source-badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; background: var(--card); color: var(--text2); font-size: 12px; font-weight: 700; }
 .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; margin-top: 16px; }
 .theme-opt {
   padding: 10px; border-radius: 16px;
@@ -808,6 +832,13 @@ h1, h2, h3, p { margin: 0; }
 .rd-blocked h3 { font-size: 20px; line-height: 26px; font-weight: 700; }
 .rd-blocked p { color: #969CA3; font-size: 14px; line-height: 20px; }
 .rd-blocked .btn { margin-top: 14px; }
+.rd-other { width: 100%; margin-top: 16px; padding-top: 14px; border-top: 1px solid #2A2A2A; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.rd-other:empty { display: none; }
+.rd-other-note { color: #969CA3; font-size: 13px; line-height: 18px; }
+.rd-other-note a { color: #F5F7F8; font-weight: 600; text-decoration: underline; }
+.rd-other-links { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.rd-blocked .rd-other-links .btn { margin-top: 0; justify-content: flex-start; height: auto; min-height: 44px; padding: 10px 14px; text-align: left; white-space: normal; line-height: 18px; }
+.rd-other-links .btn svg { width: 18px; height: 18px; flex: none; }
 
 /* ------------------------------------------------------------------ toast */
 

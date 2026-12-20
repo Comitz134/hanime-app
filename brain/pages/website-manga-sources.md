@@ -1,0 +1,45 @@
+---
+id: website-manga-sources
+title: The website reads manga pages from Keiyoushi web sources
+category: decision
+status: active
+tags: [manga, sources, website, keiyoushi, cloudflare]
+created: "2026-12-20T03:11:07"
+updated: "2026-12-20T03:11:08"
+---
+
+<!-- compiled_truth -->
+The website reads manga pages from enabled Keiyoushi sources that run in the browser. Keiyoushi's own repository (`index.pb` / `index.min.json`) lists Android APK/JAR extensions; a browser cannot load them. The site therefore seeds the Keiyoushi web port, Tsuyoushi (`https://kirielios.github.io/tsuyoushi/index.json`, format `mangareader-kei/1`), which publishes Keiyoushi extensions compiled to browser JavaScript bundles (`__tsuyoushi.create(host, meta)`, Apache-2.0). Settings -> Manga sources shows the seeded repository (644 manga sources; anime-kind entries filtered out) plus an Add repository field for any other `mangareader-kei/1` index. Adding the official Keiyoushi URL is refused with a note that Android extensions cannot run on a website.
+
+## How a source runs
+
+`site/public/js/manga-sources.js` loads the index and bundles through `/api/manga/file?u=` (so upstream needs no CORS), evaluates each bundle in the page, and supplies the host contract: cheerio `load` from the vendored browser bundle `site/public/js/cheerio.js` (cheerio 1.0.0, MIT), a Chrome user agent, per-source prefs in localStorage, canvas `image.size/compose` for descrambling, and `fetch` that posts `{url, method, headers, body}` to `/api/manga/proxy`. The Worker validates the URL (http/https, non-private host), strips hop-by-hop and Cloudflare headers, follows redirects, caps bodies at 16 MB, collects `Set-Cookie`, and returns status, final URL, headers and a base64 body. The browser host keeps a cookie jar per source. Covers use `/api/manga/img?u=...&ref=...` with the source site's Referer; MangaDex cover images sit behind MangaDex's edge challenge, so those cards fall back to the title placeholder.
+
+## Reading, search and ids
+
+Source-aware titles use ids `ext.<base64url(sourceId)>.<base64url(mangaUrl)>` (MangaFire ids unchanged). `manga.js` opens extension titles through `fetchMangaUpdate({url, title})`, maps chapters and pages to the site shapes, and the reader fetches each page with the extension's own `getImage` (headers, tokens and image composition) and shows the returned bytes as object URLs, loading pages lazily with IntersectionObserver. Search asks every enabled source and draws one shelf per source (`name · language`) while MangaFire keeps its shelf; Search -> Manga Discover adds a popular shelf per enabled source under the MangaFire grid. MangaDex (`kei:all.mangadex:en`) and MangaPill (`kei:en.mangapill:en`) are enabled by default so pages load on a first visit. Save, Continue Reading (`?read=`), History and the account manga shelf work with the composite ids.
+
+## MangaFire fallback
+
+MangaFire's own pages still cannot load on a Worker (mfcdn rejects `Cf-Worker`; see [[website-on-cloudflare-worker]]). When its reader blocks, it also searches the enabled web sources for the title and lists matching cards (for example Berserk on MangaPill) that open a reader where pages load.
+
+## Verified
+
+- Local Node harness running `site/worker.js` and the real browser module: MangaDex and MangaPill popular/search/title/chapters and page images fetched with JPEG magic; proxy guards returned 405 (GET), 403 (other Origin) and 400 (private host).
+- Preview deploy tested with Node against the live Worker: MangaPill Berserk 405 chapters, 24 pages, first page 260 KB image/jpeg; MangaDex 4 chapters, 20 pages, first page 1,004,073 bytes image/jpeg.
+- Headless Edge CDP on preview, zero page errors: Settings card showed Keiyoushi (web port) 644 extensions, picker filter and toggle worked, Search "berserk" drew shelves Anime, Movies & Series, Manga, MangaDex · English, MangaPill · English; MangaPill Berserk title (120 shown chapter rows, MangaPill badge), first chapter opened 24 reader images with 7 blob images loaded (first 1200x1694); MangaFire title /manga/m2vv blocked reader listed 4 fallback links including MangaPill · Berserk. MangaDex cover images failed both direct and proxied (edge challenge); page images work.
+
+
+## Timeline
+
+- time: 2026-12-20T03:11:07
+  kind: decision
+  summary: "Created this page: The website reads manga pages from Keiyoushi web sources"
+  source: "site/public/js/manga-sources.js, site/worker.js, preview verification 2026-12-20"
+  affects: [website-manga-sources]
+
+- time: 2026-12-20T03:11:08
+  kind: decision
+  summary: "Website manga sources: Keiyoushi web port (Tsuyoushi), browser extension host, Worker proxy, reading/search/fallback and verification"
+  source: "site/public/js/manga-sources.js, site/worker.js, site/README.md"
+  affects: [website-manga-sources]

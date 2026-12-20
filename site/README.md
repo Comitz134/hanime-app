@@ -20,7 +20,7 @@ static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
 
 | file | what it is |
 | --- | --- |
-| `worker.js` | zero-dependency Worker: `/api/anime/*` (LunarX episodes/player), `/api/fmovies/*` (TMDB + cinehd doors), `/api/manga/page` (image proxy), `/api/mal/token` and `/api/mal/v2/*`; stubs for routes the site does not have; everything else goes to `env.ASSETS` |
+| `worker.js` | zero-dependency Worker: `/api/anime/*` (LunarX episodes/player), `/api/fmovies/*` (TMDB + cinehd doors), `/api/manga/page` (MangaFire image proxy), `/api/manga/proxy` (browser manga extension fetch proxy), `/api/manga/file` (repository index/bundle fetch), `/api/manga/img` (source image proxy with Referer), `/api/mal/token` and `/api/mal/v2/*`; stubs for routes the site does not have; everything else goes to `env.ASSETS` |
 | `manifest.json` | Sites deploy manifest: `worker.js` as an ES module, assets from `public`, SPA fallback |
 | `public/index.html` | site shell: icon rail, `#side-account` profile chip, `#view`, modal and toast roots, theme boot script; adds `is-landing` on `/` before first paint |
 | `public/style.css` | desktop look: tokens, 12 `[data-theme]` palettes, hero, shelves, detail pages, modals/player, account card and profile chips, chapter read marks, mobile bottom bar (≤760px) |
@@ -37,6 +37,7 @@ static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
 | `public/js/ui.js`, `player.js` | cards, shelves, skeletons, toasts, modals, stream picker, full-screen embed player, reader |
 | `public/js/home.js`, `search.js`, `library.js`, `settings.js`, `anime.js`, `movies.js`, `manga.js` | page views |
 | `public/js/manga-api.js`, `mangafire-polyfill.js` | vendored MangaFire v2 client (the signer is checked and repaired by `server/scripts/mangafire-signer.mjs`) |
+| `public/js/manga-sources.js`, `cheerio.js` | Keiyoushi web-port sources: repository index, browser extension host, cookie jar, search/popular/title/chapter/page calls, cross-source lookup for MangaFire titles; `cheerio.js` is a vendored cheerio 1.0.0 browser bundle (MIT) for the extension host |
 
 ## Look
 
@@ -109,14 +110,29 @@ the site uses the same SEKAI account as the desktop app and the phone app:
 ## What works on the website
 
 - Home shelves, search and title pages for anime (AniList), movies and TV
-  (TMDB through the Worker) and manga (MangaFire v2 signed in the browser).
+  (TMDB through the Worker) and manga (MangaFire v2 signed in the browser plus
+  the enabled Keiyoushi web sources).
 - Anime playback: episode list from the Worker, stream picker, embed player,
   Continue Watching / resume, watched marks (local).
 - Movies and TV: details, seasons and episodes, stream picker showing the
   seven cinehd doors (Orion, Max, Vidpro, V2, Premium, 4K, Vidfast); films play
   in the embed doors directly from the visitor's browser.
-- Manga: catalogue, title page, chapter list, save, last-read chapter, Continue
-  Reading (with `?read=<chapterId>` auto-opening the reader), History.
+- Manga: MangaFire catalogue, title page, chapter list, save, last-read
+  chapter, Continue Reading (with `?read=<chapterId>` auto-opening the reader),
+  History. Manga pages load from enabled Keiyoushi (web port) sources: a
+  chapter opens in the reader, fetches each page with the source's own headers
+  through the Worker, and shows the image. Search returns a shelf per enabled
+  source, and MangaFire titles whose own pages are blocked also list matches on
+  the enabled sources inside the reader. MangaDex and MangaPill start on.
+- Manga sources: Settings → Manga sources lists the seeded **Keiyoushi (web
+  port)** repository (Tsuyoushi, `https://kirielios.github.io/tsuyoushi/index.json`,
+  `mangareader-kei/1` format) with 600+ browser-runnable Keiyoushi extensions.
+  **Choose sources** filters and switches them on or off; MangaDex and
+  MangaPill are on by default. **Add repository** accepts another
+  `mangareader-kei/1` `index.json`;
+  an official Keiyoushi `.pb`/Android index is rejected with a note that a
+  browser cannot run APK/JAR extensions. Enabled sources stay in this browser
+  (`sekai:web:manga-sources:v1`).
 - Account, profiles and sync as described above.
 
 ## What the website cannot do
@@ -126,13 +142,56 @@ the site uses the same SEKAI account as the desktop app and the phone app:
   A local Node/Java server sets it and works. A Cloudflare Worker cannot:
   Cloudflare adds `Cf-Worker` to every subrequest, and the CDN answers 403 to
   any request that carries it (measured 2026-12-18; the header cannot be removed
-  from a Worker). On the website the reader therefore shows a note and a link
-  that opens the same chapter on mangafire.to (`/title/<hid>/chapter/<id>`) in
-  a new tab. Covers, search, filters, title pages and chapter lists still work.
+  from a Worker). On the website the MangaFire reader therefore shows a note and
+  a link that opens the same chapter on mangafire.to (`/title/<hid>/chapter/<id>`)
+  in a new tab, plus matches for the same title on the enabled Keiyoushi web
+  sources where pages do load. MangaFire covers, search, filters, title pages
+  and chapter lists still work.
+- **Keiyoushi's own Android repository.** Its `index.pb`/`index.min.json` lists
+  APK/JAR extensions that need Android's source-api; a website cannot run them.
+  The site seeds the Tsuyoushi web port of Keiyoushi instead (Apache-2.0 bundles,
+  fetched from `kirielios.github.io` and run in the visitor's browser).
+- **Some sources block Cloudflare.** An enabled extension may reach a site that
+  answers 403 to Worker requests (for example Cloudflare-protected scan sites,
+  and MangaDex cover images behind its edge challenge). Search or pages for that
+  source then show a note; other enabled sources still work.
 - **MyAnimeList link/sync**: no MAL UI on the site; the Worker's `/api/mal/*`
   routes remain as API parity.
 - **Films in-app resolver** (the server's Chrome/CDP walk) is not on the
   website; films play in the embed doors instead.
+
+## Manga sources (Keiyoushi web port)
+
+Keiyoushi extensions are Android apps, so the website cannot load their APKs.
+The seeded repository is the **Keiyoushi web port (Tsuyoushi)**: its
+`index.json` (`format: "mangareader-kei/1"`) lists Keiyoushi extensions compiled
+to browser JavaScript bundles. `manga-sources.js` fetches the bundle
+(`/api/manga/file`), evaluates `__tsuyoushi.create(host, meta)` in the browser
+with cheerio as `host.load`, and gives the extension a `host.fetch` that posts
+`{url, method, headers, body}` to `/api/manga/proxy`. The Worker makes the
+upstream request (so no CORS is needed) and returns status, final URL, headers,
+Set-Cookie values and a base64 body; the browser keeps cookies per source.
+Reader pages call the extension's `getImage` (headers, tokens and any image
+composition included) and display the returned bytes as object URLs. Covers go
+through `/api/manga/img?u=…&ref=…`, which sets the source site's Referer.
+
+The Worker routes are same-origin for `/api/manga/proxy`, accept only
+http/https URLs outside private hosts, strip hop-by-hop/Cloudflare headers, and
+cap request/response bodies (16 MB proxy, 24 MB files). `/api/manga/file` and
+`/api/manga/img` are GET-only. The official Keiyoushi repository URL is
+rejected on purpose when added as a browser repository, with a hint to use the
+seeded web port.
+
+All enabled sources are queried for a search (one shelf per source, like the
+phone app), popular shelves appear under Search → Manga, and the title page,
+reader, save button, Continue Reading and History work with the source-aware
+`ext.<source>.<manga>` ids. MangaDex (`kei:all.mangadex:en`) and MangaPill
+(`kei:en.mangapill:en`) start enabled so a first visit can read pages right
+away; MangaPill was verified end to end in headless Edge on the preview deploy
+(Berserk title, 24-page chapter, page images loaded as object URLs at
+1200×1694). MangaDex pages were verified through the deployed Worker (20-page
+chapter, 1 MB JPEG first page); its cover images sit behind MangaDex's edge
+challenge, so cards fall back to the title placeholder.
 
 ## Deploy
 

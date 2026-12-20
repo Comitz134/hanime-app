@@ -15,6 +15,10 @@
 //   /api/manga/page     the mangafire image proxy (reader pages need a mangafire
 //                       Referer, and their CDN 403s Cloudflare Worker subrequests;
 //                       the client offers mangafire.to when it fails)
+//   /api/manga/proxy    fetch proxy for the browser manga extensions (Keiyoushi
+//                       web bundles): JSON in, base64 body out, headers/cookies kept
+//   /api/manga/file     repository index/bundle fetch (no CORS needed upstream)
+//   /api/manga/img      cover/page image proxy with the source site as Referer
 //   /api/mal/token      the MyAnimeList PKCE exchange
 //   /api/mal/v2/*       the MyAnimeList API pipe
 //
@@ -709,6 +713,187 @@ async function handleMangaPage(url) {
   });
 }
 
+// ------------------------------------------------------- manga source proxy
+//
+// Keiyoushi web extensions run in the visitor's browser. Manga sites do not
+// send CORS headers, so the extension host asks the Worker to make each request
+// (JSON body with base64 request/response bytes) and keeps the cookies itself.
+// The same routes fetch repository files and pass covers/pages through with the
+// source site's Referer, which an <img> cannot set.
+
+const MANGA_PROXY_TIMEOUT_MS = 20_000;
+const MANGA_MAX_BYTES = 16 * 1024 * 1024;
+const MANGA_PROXY_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']);
+const MANGA_BLOCKED_HEADERS = new Set([
+  'host', 'connection', 'content-length', 'transfer-encoding', 'upgrade', 'keep-alive',
+  'proxy-connection', 'cf-worker', 'cf-connecting-ip', 'cf-ray', 'x-forwarded-for', 'x-real-ip',
+]);
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  const binary = atob(String(value || ''));
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function isPrivateHost(host) {
+  const h = String(host || '').toLowerCase();
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (h.includes(':') || h.startsWith('[')) return true; // IPv6 literals
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) {
+    const p = h.split('.').map(Number);
+    return p[0] === 0 || p[0] === 10 || p[0] === 127
+      || (p[0] === 169 && p[1] === 254)
+      || (p[0] === 192 && p[1] === 168)
+      || (p[0] === 172 && p[1] >= 16 && p[1] <= 31);
+  }
+  return false;
+}
+
+function mangaTarget(raw) {
+  let target;
+  try {
+    target = new URL(String(raw ?? ''));
+  } catch (e) {
+    return null;
+  }
+  if (target.protocol !== 'https:' && target.protocol !== 'http:') return null;
+  if (isPrivateHost(target.hostname)) return null;
+  return target;
+}
+
+async function handleMangaProxy(request, url) {
+  if (request.method.toUpperCase() !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  if (!sameOrigin(request, url)) return json({ error: 'origin_not_allowed' }, 403);
+
+  let payload;
+  try {
+    payload = await request.json();
+  } catch (e) {
+    return json({ error: 'bad_json' }, 400);
+  }
+  const target = mangaTarget(payload && payload.url);
+  if (!target) return text('bad link', 400);
+  const method = String((payload && payload.method) || 'GET').toUpperCase();
+  if (!MANGA_PROXY_METHODS.has(method)) return text('method not allowed', 405);
+
+  const headers = {};
+  const input = payload && payload.headers && typeof payload.headers === 'object' ? payload.headers : {};
+  let count = 0;
+  for (const [rawName, rawValue] of Object.entries(input)) {
+    if (count >= 48) break;
+    const name = String(rawName || '').toLowerCase().trim();
+    if (!name || !/^[a-z0-9-]+$/.test(name) || MANGA_BLOCKED_HEADERS.has(name)) continue;
+    if (rawValue === undefined || rawValue === null) continue;
+    headers[name] = String(rawValue).slice(0, 4096);
+    count += 1;
+  }
+
+  let body;
+  if (payload && typeof payload.body === 'string' && payload.body && method !== 'GET' && method !== 'HEAD') {
+    try {
+      body = base64ToBytes(payload.body);
+    } catch (e) {
+      return text('bad body', 400);
+    }
+    if (body.length > MANGA_MAX_BYTES) return text('body too large', 413);
+  }
+
+  let upstream;
+  try {
+    upstream = await fetch(target.href, {
+      method,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(MANGA_PROXY_TIMEOUT_MS),
+    });
+  } catch (err) {
+    return json({ error: 'upstream_error', message: String(err?.message ?? err) }, 502);
+  }
+
+  const buffer = await upstream.arrayBuffer();
+  if (buffer.byteLength > MANGA_MAX_BYTES) {
+    return json({ error: 'response_too_large', message: 'The source answered with too much data.' }, 502);
+  }
+  const outHeaders = {};
+  upstream.headers.forEach((value, name) => { outHeaders[String(name).toLowerCase()] = value; });
+  let setCookies = [];
+  try {
+    setCookies = typeof upstream.headers.getSetCookie === 'function' ? upstream.headers.getSetCookie() : [];
+  } catch (e) {
+    setCookies = [];
+  }
+  return json({
+    status: upstream.status,
+    url: upstream.url || target.href,
+    headers: outHeaders,
+    setCookies,
+    body: bytesToBase64(new Uint8Array(buffer)),
+  });
+}
+
+async function handleMangaFile(url) {
+  const target = mangaTarget(url.searchParams.get('u'));
+  if (!target) return text('bad link', 400);
+  const upstream = await fetch(target.href, {
+    headers: { 'user-agent': BROWSER_UA, accept: '*/*' },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!upstream.ok) return text(`upstream ${upstream.status}`, 502);
+  const buffer = await upstream.arrayBuffer();
+  if (buffer.byteLength > 24 * 1024 * 1024) return text('file too large', 502);
+  return new Response(buffer, {
+    status: 200,
+    headers: {
+      'content-type': upstream.headers.get('content-type') || 'application/octet-stream',
+      'cache-control': 'public, max-age=600',
+      'access-control-allow-origin': '*',
+    },
+  });
+}
+
+async function handleMangaImage(url) {
+  const target = mangaTarget(url.searchParams.get('u'));
+  if (!target) return text('bad image link', 400);
+  const headers = {
+    'user-agent': BROWSER_UA,
+    accept: 'image/*,*/*;q=0.8',
+  };
+  const ref = mangaTarget(url.searchParams.get('ref'));
+  if (ref) {
+    headers.referer = ref.href.endsWith('/') ? ref.href : `${ref.href}/`;
+    headers.origin = ref.origin;
+  }
+  const upstream = await fetch(target.href, {
+    headers,
+    redirect: 'follow',
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!upstream.ok) return text(`upstream ${upstream.status}`, 502);
+  const type = (upstream.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  if (!type.startsWith('image/')) return text('upstream did not answer an image', 502);
+  return new Response(upstream.body, {
+    status: 200,
+    headers: {
+      'content-type': type,
+      'cache-control': 'public, max-age=86400',
+      'access-control-allow-origin': '*',
+    },
+  });
+}
+
 // ------------------------------------------------------------------ MyAnimeList
 //
 // Pure pipe, no storage. The PKCE exchange adds MAL_CLIENT_SECRET from the
@@ -837,6 +1022,15 @@ export default {
     try {
       if (pathname === '/api/health') return json({ ok: true, mode: 'site' });
       if (pathname === '/api/manga/page') return await handleMangaPage(url);
+      if (pathname === '/api/manga/proxy') return await handleMangaProxy(request, url);
+      if (pathname === '/api/manga/file') {
+        if (method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
+        return await handleMangaFile(url);
+      }
+      if (pathname === '/api/manga/img') {
+        if (method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
+        return await handleMangaImage(url);
+      }
 
       if (pathname === '/api/mal/token') return await handleMalToken(request, url);
       if (pathname === '/api/mal/desktop-callback') return json({ error: 'none_pending' }, 404);

@@ -2,7 +2,7 @@
 slug: architecture
 title: System architecture
 role: system architecture
-updated: "2026-12-20T02:19:02"
+updated: "2026-12-20T03:12:04"
 ---
 
 # System architecture
@@ -61,8 +61,9 @@ graph TD
   Hls --> Upstream
   Browser2[visitor browser] --> Assets
   Assets -->|AniList, mangafire v2 API| Upstream
-  Assets -->|/api/anime, /api/fmovies, /api/mal, /api/manga/page| Worker
-  Worker -->|LunarX, TMDB, cinehd doors, MAL| Upstream
+  Assets -->|Keiyoushi web sources| Worker
+  Assets -->|/api/anime, /api/fmovies, /api/mal, /api/manga/*| Worker
+  Worker -->|LunarX, TMDB, cinehd doors, MAL, manga source proxy| Upstream
 ```
 
 ## Constraints
@@ -87,7 +88,9 @@ graph TD
   a detail.
 - **The website has no Node.** `site/worker.js` answers only the routes the
   website calls; AniList and the MangaFire v2 catalog are called by the browser
-  itself, and mfcdn reader images cannot be proxied from a Worker (see
+  itself, Keiyoushi web manga sources run in the browser and reach manga sites
+  through the Worker's `/api/manga/*` routes (see [[website-manga-sources]]),
+  and mfcdn reader images cannot be proxied from a Worker (see
   [[website-on-cloudflare-worker]]). The Worker does not probe film doors.
 - **CI is on GitHub Actions.** `.github/workflows/ci.yml` runs server tests,
   the Worker syntax check, phone JVM tests and a debug APK build

@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-20T02:32:04.972Z._
+_Auto-generated. Last updated 2026-12-20T03:11:36.152Z._
 
 - [account-carries-manga-shelf-and-mal](pages/account-carries-manga-shelf-and-mal.md) — category: ? | status: ? | The account's per-profile settings blob (v5) carries two fork fields: `manga_library`, the JSON that `MangaApi.library()` returns, and `mal_
 - [account-settings-push-is-three-args](pages/account-settings-push-is-three-args.md) — category: ? | status: ? | This app uses a Nuvio Supabase project whose `sync_push_profile_settings_blob` has exactly three parameters: `p_platform`, `p_profile_id`, `
@@ -26,4 +26,5 @@ _Auto-generated. Last updated 2026-12-20T02:32:04.972Z._
 - [phone-release-is-two-publishes](pages/phone-release-is-two-publishes.md) — category: decision | tags: [release, phone, github] | A phone release needs publish-apk.mjs and publish-github.mjs; only the GitHub upload is what an installed phone updates from.
 - [phone-ships-no-addon-by-default](pages/phone-ships-no-addon-by-default.md) — category: ? | status: ? | A fresh install seeds the app's own loopback addon (http://127.0.0.1:8787/addon/manifest.json) into the first profile's addon list before th
 - [website-account-profiles-sync](pages/website-account-profiles-sync.md) — category: decision | tags: [website, account, sync, profiles, manga] | The public website (`site/public/`) signs in to the same SEKAI account as the desktop window and the phone app: one Supabase project (`https
+- [website-manga-sources](pages/website-manga-sources.md) — category: decision | tags: [manga, sources, website, keiyoushi, cloudflare] | The website reads manga pages from enabled Keiyoushi sources that run in the browser. Keiyoushi's own repository (`index.pb` / `index.min.js
 - [website-on-cloudflare-worker](pages/website-on-cloudflare-worker.md) — category: decision | tags: [website, cloudflare, sites, mangafire, anilist] | The public website (`site/public/`) has two faces: a nuvio.tv-style home page at `/` for the phone app, the desktop app and the website, and

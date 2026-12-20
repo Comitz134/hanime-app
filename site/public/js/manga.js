@@ -1,16 +1,24 @@
 // manga.js — the manga title page and chapter reader.
 //
-// The catalogue, synopsis and chapter list come from MangaFire's own browser
-// API. Reader pages go through the Worker's /api/manga/page proxy; Cloudflare
-// Workers cannot fetch them (the CDN refuses any request carrying Cf-Worker),
-// so when the first page fails the reader shows a note and a button that opens
-// the same chapter on mangafire.to in a new tab.
+// Two kinds of titles open here:
+//   - MangaFire titles (ids without a prefix): catalogue, synopsis and chapter
+//     list come from MangaFire's browser API. Their image CDN refuses both
+//     hotlinks and Cloudflare Worker requests, so when the first page fails the
+//     reader offers the same chapter on mangafire.to and looks for the title on
+//     the reader's other enabled manga sources.
+//   - Keiyoushi (web port) titles (ids encoded by manga-sources.js): the
+//     extension bundle runs in this browser, its requests cross the Worker,
+//     and reader pages are fetched with the source's own headers.
 
 import * as api from './api.js';
 import {
   esc, icon, detailSkeleton, errorPage, toast, openModal, formatDate,
 } from './ui.js';
 import * as store from './store.js';
+import {
+  parseExtMangaId, sourceById, extMangaTitle, extPages, extPageImage,
+  extChapterSourceHref, findMangaOnSources,
+} from './manga-sources.js';
 
 function cap(value) {
   const s = String(value || '');
@@ -41,24 +49,48 @@ export async function renderManga(root, { hid, params, ctx }) {
 
   root.innerHTML = detailSkeleton();
 
+  const ext = parseExtMangaId(hid);
+  const preKey = store.itemKey('manga', hid);
+  const preSaved = store.savedItems().find((e) => e.key === preKey) || null;
+  const preProg = store.getProgress(preKey) || null;
+  const titleHint = (params && typeof params.get === 'function' ? params.get('title') : '')
+    || (preSaved && preSaved.title) || (preProg && preProg.title) || '';
+
   let details;
   let chapters = [];
+  let extEntry = null;
   try {
-    const [d, c] = await Promise.all([
-      api.mangaDetail(hid),
-      api.mangaChapters(hid).catch(() => []),
-    ]);
-    details = d;
-    chapters = (Array.isArray(c) ? c : []).filter((ch) => ch && ch.id);
+    if (ext) {
+      extEntry = await sourceById(ext.sourceId);
+      if (!extEntry) {
+        throw new Error('This source is not in your manga repositories. Enable it in Settings → Manga sources.');
+      }
+      const out = await extMangaTitle(extEntry, ext.mangaUrl, titleHint);
+      details = out.details;
+      chapters = (out.chapters || []).filter((ch) => ch && ch.id);
+    } else {
+      const [d, c] = await Promise.all([
+        api.mangaDetail(hid),
+        api.mangaChapters(hid).catch(() => []),
+      ]);
+      details = d;
+      chapters = (Array.isArray(c) ? c : []).filter((ch) => ch && ch.id);
+    }
   } catch (e) {
     if (current()) root.innerHTML = errorPage('Could not load this title', (e && e.message) || 'Network error');
     return;
   }
   if (!current()) return;
 
+  const isExt = !!ext;
   const titleId = details.hid || details.id || hid;
   const key = store.itemKey('manga', titleId);
   const href = `/manga/${encodeURIComponent(titleId)}`;
+  const sourceHref = isExt
+    ? (details.sourceHref || (extEntry && extEntry.baseUrl) || '')
+    : api.sourceUrl(titleId);
+  const sourceName = isExt ? (details.sourceName || (extEntry && extEntry.name) || 'source') : 'mangafire.to';
+  const openSourceLabel = isExt ? `Open on ${sourceName}` : 'Read on mangafire.to';
   let expandedDesc = false;
   let showAllCh = false;
 
@@ -86,7 +118,8 @@ export async function renderManga(root, { hid, params, ctx }) {
       href,
       title: details.title,
       cover: api.posterFor(details, 'medium'),
-      meta: [cap(details.type), details.year, details.latestChapter ? `Ch. ${details.latestChapter}` : ''].filter(Boolean).join(' · '),
+      meta: [cap(details.type), details.year, details.latestChapter ? `Ch. ${details.latestChapter}` : '', isExt ? sourceName : '']
+        .filter(Boolean).join(' · '),
       ...(prev.chapter ? { chapter: prev.chapter, number: prev.number || '', read: prev.read || 0 } : {}),
       chapters: chapters.length || Number(prev.chapters) || 0,
     };
@@ -110,73 +143,192 @@ export async function renderManga(root, { hid, params, ctx }) {
   function openReader(ch) {
     markRead(ch);
     if (current()) paint();
-    const sourceHref = api.chapterSourceUrl(titleId, ch.id);
+    const chapterHref = isExt
+      ? (extChapterSourceHref(extEntry, ch) || sourceHref)
+      : api.chapterSourceUrl(titleId, ch.id);
     const label = ch.number ? `Chapter ${ch.number}${ch.name ? ` · ${ch.name}` : ''}` : (ch.name || 'Chapter');
     let done = false;
+    let guard = null;
+    let observer = null;
+    const blobUrls = [];
+    const cleanup = () => {
+      done = true;
+      if (guard) { clearTimeout(guard); guard = null; }
+      if (observer) { observer.disconnect(); observer = null; }
+      for (const u of blobUrls) {
+        try { URL.revokeObjectURL(u); } catch (e) { /* ignore */ }
+      }
+      blobUrls.length = 0;
+    };
     const modal = openModal(`
       <div class="reader-modal">
         <header class="reader-bar">
           <button class="pbtn round" type="button" data-reader-close aria-label="Close reader" title="Close reader">${icon('arrow_back')}</button>
           <div class="p-info">
             <div class="p-title">${esc(details.title)}</div>
-            <div class="p-sub">${esc(label)}</div>
+            <div class="p-sub">${esc(label)}${isExt ? ` · ${esc(sourceName)}` : ''}</div>
           </div>
           <div class="p-actions">
-            <a class="pbtn" href="${esc(sourceHref)}" target="_blank" rel="noopener noreferrer" title="Open on mangafire.to">${icon('open_in_new')}<span class="long">mangafire.to</span></a>
+            <a class="pbtn" href="${esc(chapterHref)}" target="_blank" rel="noopener noreferrer" title="Open on ${esc(sourceName)}">${icon('open_in_new')}<span class="long">${esc(sourceName)}</span></a>
           </div>
         </header>
         <div class="reader-state" id="rd-body"><span class="muted">Loading chapter…</span></div>
-      </div>`, { backdropClass: 'reader-backdrop', dismissible: true });
+      </div>`, { backdropClass: 'reader-backdrop', dismissible: true, onClose: cleanup });
 
     modal.el.querySelector('[data-reader-close]').addEventListener('click', () => modal.close());
     const body = modal.el.querySelector('#rd-body');
-    const blockedText = "MangaFire's image server blocks Cloudflare-hosted sites, so this chapter's pages cannot load here. Open the same chapter on mangafire.to to read it.";
+
+    /** Look for this title on the other sources and draw links in a slot. */
+    const fillOtherSources = (slot) => {
+      if (!slot) return;
+      slot.innerHTML = '<p class="rd-other-note">Looking for this title on your other manga sources…</p>';
+      findMangaOnSources(details.title).then((matches) => {
+        if (!modal.el.isConnected || !slot.isConnected) return;
+        if (!matches.length) {
+          slot.innerHTML = `<p class="rd-other-note">No enabled source has this title yet. <a href="/search?type=manga&q=${encodeURIComponent(details.title)}" data-link>Search manga sources</a> or enable more in <a href="/settings" data-link>Settings</a>.</p>`;
+          return;
+        }
+        slot.innerHTML = `<p class="rd-other-note">Read pages from another source:</p>
+          <div class="rd-other-links">${matches.map((m) => `<a class="btn btn-soft" href="${esc(m.href)}" data-link>${icon('book')}<span>${esc(m.sourceName)} · ${esc(m.title)}</span></a>`).join('')}</div>`;
+      }).catch(() => {
+        if (slot.isConnected) slot.innerHTML = '<p class="rd-other-note">Could not search your other sources right now.</p>';
+      });
+    };
 
     const showBlocked = (text) => {
       if (done || !modal.el.isConnected) return;
       done = true;
-      clearTimeout(guard);
+      if (guard) { clearTimeout(guard); guard = null; }
+      body.className = 'reader-state';
+      const blockedText = "MangaFire's image server blocks Cloudflare-hosted sites, so this chapter's pages cannot load here. Open the same chapter on mangafire.to, or read the title from another source.";
+      body.innerHTML = `<div class="rd-blocked">
+        <span class="ico">${icon('cloud_off')}</span>
+        <h3>Pages cannot load from MangaFire here</h3>
+        <p>${esc(text || blockedText)}</p>
+        <a class="btn btn-primary" href="${esc(chapterHref)}" target="_blank" rel="noopener noreferrer">Read this chapter on mangafire.to ${icon('open_in_new')}</a>
+        <div class="rd-other" data-other-sources></div>
+      </div>`;
+      fillOtherSources(body.querySelector('[data-other-sources]'));
+    };
+
+    const showSourceError = (text) => {
+      if (done || !modal.el.isConnected) return;
+      done = true;
+      if (guard) { clearTimeout(guard); guard = null; }
+      if (observer) { observer.disconnect(); observer = null; }
       body.className = 'reader-state';
       body.innerHTML = `<div class="rd-blocked">
         <span class="ico">${icon('cloud_off')}</span>
-        <h3>Pages cannot load on the website</h3>
-        <p>${esc(text || blockedText)}</p>
-        <a class="btn btn-primary" href="${esc(sourceHref)}" target="_blank" rel="noopener noreferrer">Read this chapter on mangafire.to ${icon('open_in_new')}</a>
+        <h3>Pages could not load</h3>
+        <p>${esc(text || `Could not load pages from ${sourceName}.`)}</p>
+        <a class="btn btn-primary" href="${esc(chapterHref)}" target="_blank" rel="noopener noreferrer">Open this chapter on ${esc(sourceName)} ${icon('open_in_new')}</a>
+        <div class="rd-other" data-other-sources></div>
       </div>`;
+      fillOtherSources(body.querySelector('[data-other-sources]'));
     };
-    const guard = setTimeout(() => showBlocked(), 9000);
 
-    api.mangaPages(ch.id)
-      .then((pages) => {
-        if (done || !modal.el.isConnected) return;
-        const list = Array.isArray(pages) ? pages.filter((p) => p && p.url) : [];
-        if (!list.length) {
-          clearTimeout(guard);
-          showBlocked('No pages were listed for this chapter. Open it on mangafire.to instead.');
-          return;
-        }
-        body.className = 'reader-pages';
-        body.innerHTML = '';
-        list.forEach((p, i) => {
-          const img = document.createElement('img');
-          img.alt = `Page ${i + 1}`;
-          img.loading = i > 1 ? 'lazy' : 'eager';
-          img.decoding = 'async';
-          img.referrerPolicy = 'no-referrer';
-          if (i === 0) {
-            img.addEventListener('load', () => { clearTimeout(guard); });
-            img.addEventListener('error', () => showBlocked());
-          } else {
-            img.addEventListener('error', () => { img.style.display = 'none'; });
+    if (!isExt) {
+      guard = setTimeout(() => showBlocked(), 9000);
+      api.mangaPages(ch.id)
+        .then((pages) => {
+          if (done || !modal.el.isConnected) return;
+          const list = Array.isArray(pages) ? pages.filter((p) => p && p.url) : [];
+          if (!list.length) {
+            if (guard) { clearTimeout(guard); guard = null; }
+            showBlocked('No pages were listed for this chapter. Open it on mangafire.to instead.');
+            return;
           }
-          img.src = api.proxied(p.url);
-          body.appendChild(img);
+          body.className = 'reader-pages';
+          body.innerHTML = '';
+          list.forEach((p, i) => {
+            const img = document.createElement('img');
+            img.alt = `Page ${i + 1}`;
+            img.loading = i > 1 ? 'lazy' : 'eager';
+            img.decoding = 'async';
+            img.referrerPolicy = 'no-referrer';
+            if (i === 0) {
+              img.addEventListener('load', () => { if (guard) { clearTimeout(guard); guard = null; } });
+              img.addEventListener('error', () => showBlocked());
+            } else {
+              img.addEventListener('error', () => { img.style.display = 'none'; });
+            }
+            img.src = api.proxied(p.url);
+            body.appendChild(img);
+          });
+        })
+        .catch(() => {
+          if (guard) { clearTimeout(guard); guard = null; }
+          showBlocked();
         });
-      })
-      .catch(() => {
-        clearTimeout(guard);
-        showBlocked();
+      return modal;
+    }
+
+    const loadExtReader = async () => {
+      guard = setTimeout(() => showSourceError(`Timed out loading pages from ${sourceName}.`), 25_000);
+      let list;
+      try {
+        list = await extPages(extEntry, ch);
+      } catch (e) {
+        showSourceError((e && e.message) || `Could not load pages from ${sourceName}.`);
+        return;
+      }
+      if (done || !modal.el.isConnected) return;
+      if (!list.length) {
+        showSourceError('No pages were listed for this chapter.');
+        return;
+      }
+      body.className = 'reader-pages';
+      body.innerHTML = '';
+      let firstSettled = false;
+      const firstOk = () => {
+        if (firstSettled) return;
+        firstSettled = true;
+        if (guard) { clearTimeout(guard); guard = null; }
+      };
+      const firstFail = (e) => {
+        if (firstSettled) return;
+        firstSettled = true;
+        showSourceError((e && e.message) || `Could not load the first page from ${sourceName}.`);
+      };
+      const loadPage = async (img, page, index) => {
+        if (done) return;
+        try {
+          const out = await extPageImage(extEntry, page);
+          if (done || !img.isConnected) return;
+          const url = URL.createObjectURL(new Blob([out.bytes], { type: out.type }));
+          blobUrls.push(url);
+          img.src = url;
+          img.style.minHeight = '';
+          if (index === 0) firstOk();
+        } catch (e) {
+          img.style.display = 'none';
+          if (index === 0) firstFail(e);
+        }
+      };
+      const imgs = list.map((page, i) => {
+        const img = document.createElement('img');
+        img.alt = `Page ${i + 1}`;
+        img.decoding = 'async';
+        img.dataset.page = String(i);
+        img.style.minHeight = i === 0 ? '420px' : '260px';
+        body.appendChild(img);
+        return img;
       });
+      if (typeof IntersectionObserver === 'function') {
+        observer = new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            observer.unobserve(entry.target);
+            const index = Number(entry.target.dataset.page);
+            loadPage(entry.target, list[index], index);
+          }
+        }, { root: body, rootMargin: '1200px 0px' });
+        imgs.forEach((img) => observer.observe(img));
+      } else {
+        imgs.forEach((img, i) => { loadPage(img, list[i], i); });
+      }
+    };
+    loadExtReader();
     return modal;
   }
 
@@ -188,7 +340,6 @@ export async function renderManga(root, { hid, params, ctx }) {
     const genreNames = (details.genres || []).map((g) => (g && typeof g === 'object' ? g.name : String(g))).filter(Boolean);
     const authors = Array.isArray(details.authors) ? details.authors.filter(Boolean) : [];
     const genresLine = [...genreNames.slice(0, 5), authors.length ? `by ${authors.join(', ')}` : ''].filter(Boolean).join(' • ');
-    const sourceHref = api.sourceUrl(titleId);
     const shown = showAllCh ? chapters : chapters.slice(0, 120);
     const read = lastRead();
     const readId = read ? String(read.chapterId) : '';
@@ -202,13 +353,13 @@ export async function renderManga(root, { hid, params, ctx }) {
         <button class="detail-back" type="button" data-back aria-label="Go back">${icon('arrow_back')}</button>
         <div class="detail-hero-inner">
           <h1 class="detail-title">${esc(details.title)}</h1>
-          <div class="detail-meta">${metaBits(details)}</div>
+          <div class="detail-meta">${isExt ? `<span class="manga-source-badge">${esc(sourceName)}</span>${metaBits(details) ? '<span class="dot"></span>' : ''}${metaBits(details)}` : metaBits(details)}</div>
           ${genresLine ? `<div class="detail-genres">${esc(genresLine)}</div>` : ''}
           ${desc ? `<p class="detail-desc${expandedDesc ? '' : ' clamped'}">${esc(desc)}</p>
             ${desc.length > 260 ? `<button class="detail-more" type="button" data-more-desc>${expandedDesc ? 'Less' : 'More'}</button>` : ''}` : ''}
           <div class="detail-actions">
             ${read && read.chapter ? `<button class="play-btn" type="button" data-continue>${icon('book')}<span>Continue · Ch. ${esc(read.number || '')}</span></button>` : ''}
-            <a class="play-btn${read && read.chapter ? ' ghost' : ''}" href="${esc(sourceHref)}" target="_blank" rel="noopener noreferrer" data-source><span>Read on mangafire.to</span>${icon('open_in_new')}</a>
+            <a class="play-btn${read && read.chapter ? ' ghost' : ''}" href="${esc(sourceHref)}" target="_blank" rel="noopener noreferrer" data-source><span>${esc(openSourceLabel)}</span>${icon('open_in_new')}</a>
             <button class="icon-btn${saved ? ' active' : ''}" type="button" data-save title="${saved ? 'Remove from library' : 'Add to library'}" aria-label="${saved ? 'Remove from library' : 'Add to library'}" aria-pressed="${saved}">${icon(saved ? 'bookmark' : 'bookmark_border')}</button>
           </div>
         </div>

@@ -62,9 +62,9 @@ function joinMeta(parts) {
 export function posterCard(item) {
   const cover = item.cover
     ? `<img src="${esc(item.cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.opacity='0'">`
-    : `<span class="ph">${esc(item.title)}</span>`;
+    : '';
   return `<a class="card" href="${esc(item.href)}" data-link title="${esc(item.title)}">
-    <span class="card-poster">${cover}${item.badge ? `<span class="card-badge">${icon(item.badge)}</span>` : ''}</span>
+    <span class="card-poster"><span class="ph">${esc(item.title)}</span>${cover}${item.badge ? `<span class="card-badge">${icon(item.badge)}</span>` : ''}</span>
     <span class="card-title">${esc(item.title)}</span>
     ${item.meta ? `<span class="card-meta">${esc(item.meta)}</span>` : ''}
   </a>`;
@@ -113,8 +113,10 @@ export function movieCard(m) {
 }
 
 export function mangaCard(g) {
+  const id = String(g.hid || g.id || '');
+  const fromSource = /^ext\./.test(id) && g.title;
   return posterCard({
-    href: `/manga/${encodeURIComponent(g.hid || g.id)}`,
+    href: `/manga/${encodeURIComponent(id)}${fromSource ? `?title=${encodeURIComponent(g.title)}` : ''}`,
     title: g.title,
     cover: posterFor(g, 'medium'),
     meta: joinMeta([

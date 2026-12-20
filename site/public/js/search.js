@@ -7,6 +7,13 @@ import {
   animeCard, movieCard, mangaCard,
 } from './ui.js';
 import { addSearch, getSearches } from './store.js';
+import { enabledSources, extPopular, extSearch } from './manga-sources.js';
+
+const LANGS = { all: 'Multi', en: 'English', id: 'Indonesian' };
+function langLabel(lang) {
+  const code = String(lang || 'all');
+  return LANGS[code] || code.toUpperCase();
+}
 
 const TYPES = [
   { id: 'all', label: 'All' },
@@ -160,6 +167,29 @@ export function renderSearch(root, params, ctx) {
     });
   }
 
+  function paintMangaShelves(container, token) {
+    container.innerHTML = '';
+    enabledSources().then((entries) => {
+      if (token !== state.token || !current() || !container.isConnected || !entries.length) return;
+      container.innerHTML = entries.map((entry, i) => `<div data-ms="${i}">${shelfSkeleton(`${entry.name} · ${langLabel(entry.lang)}`)}</div>`).join('');
+      entries.forEach((entry, i) => {
+        const heading = `${entry.name} · ${langLabel(entry.lang)}`;
+        extPopular(entry, 1).then((result) => {
+          if (token !== state.token || !current() || !container.isConnected) return;
+          const el = container.querySelector(`[data-ms="${i}"]`);
+          if (!el) return;
+          el.innerHTML = result.items.length
+            ? shelf(heading, result.items.map(mangaCard))
+            : shelfNote(heading, 'Nothing here right now.');
+        }).catch((e) => {
+          if (token !== state.token || !current() || !container.isConnected) return;
+          const el = container.querySelector(`[data-ms="${i}"]`);
+          if (el) el.innerHTML = shelfNote(heading, `Could not load this source (${(e && e.message) || 'network error'}).`);
+        });
+      });
+    }).catch(() => {});
+  }
+
   function paintDiscover() {
     const token = ++state.token;
     const recent = getSearches();
@@ -175,7 +205,8 @@ export function renderSearch(root, params, ctx) {
       ${state.type === 'anime' ? `<div class="chips" role="tablist" aria-label="Anime sort" style="margin-top:-8px">
         ${CATALOGS.map((c) => `<button class="chip${state.catalog === c.id ? ' active' : ''}" type="button" role="tab" aria-selected="${state.catalog === c.id}" data-catalog="${c.id}">${c.label}</button>`).join('')}
       </div>` : ''}
-      <div id="discover-slot"></div>`;
+      <div id="discover-slot"></div>
+      ${state.type === 'manga' ? '<div id="manga-source-shelves"></div>' : ''}`;
 
     body.querySelectorAll('[data-recent]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -215,6 +246,10 @@ export function renderSearch(root, params, ctx) {
     } else {
       loadDiscover(slot, token, true);
     }
+    if (state.type === 'manga') {
+      const extra = body.querySelector('#manga-source-shelves');
+      if (extra) paintMangaShelves(extra, token);
+    }
   }
 
   /* -------------------------------------------------------------- results */
@@ -222,33 +257,29 @@ export function renderSearch(root, params, ctx) {
   function paintResults() {
     const token = ++state.token;
     const q = state.query;
-    body.innerHTML = `${shelfSkeleton('Anime')}${shelfSkeleton('Movies & Series')}${shelfSkeleton('Manga')}`;
+    body.innerHTML = `<div id="search-core">${shelfSkeleton('Anime')}${shelfSkeleton('Movies & Series')}${shelfSkeleton('Manga')}</div>
+      <div id="search-source-shelves"></div>
+      <div id="search-notes"></div>`;
 
-    Promise.allSettled([
-      api.animeCatalog({ q, perPage: 24 }),
-      api.moviesSearch({ q, page: 1 }),
-      api.mangaSearch({ q, limit: 24 }),
-    ]).then((results) => {
+    let coreDone = false;
+    let sourcesDone = false;
+    let coreSections = [];
+    let sourceCount = 0;
+    const failed = [];
+    const sourceFailed = [];
+
+    const finish = () => {
+      if (!coreDone || !sourcesDone) return;
       if (token !== state.token || !current() || !body.isConnected) return;
-      const anime = results[0].status === 'fulfilled' ? results[0].value : null;
-      const movies = results[1].status === 'fulfilled' ? results[1].value : null;
-      const manga = results[2].status === 'fulfilled' ? results[2].value : null;
-      const sections = [];
-      const failed = [];
-      if (anime) {
-        if (anime.items.length) sections.push(shelf('Anime', anime.items.map(animeCard)));
-      } else failed.push('anime');
-      if (movies) {
-        if (movies.items.length) sections.push(shelf('Movies & Series', movies.items.map(movieCard)));
-      } else failed.push('movies');
-      if (manga) {
-        if (manga.items.length) sections.push(shelf('Manga', manga.items.map(mangaCard)));
-      } else failed.push('manga');
-
-      if (sections.length) {
+      const notes = [];
+      if (failed.length) notes.push(`Some sources could not be reached (${esc(failed.join(', '))}).`);
+      if (sourceFailed.length) {
+        notes.push(`Could not search ${esc(sourceFailed.slice(0, 4).join(', '))}${sourceFailed.length > 4 ? ` and ${sourceFailed.length - 4} more` : ''}.`);
+      }
+      if (coreSections.length || sourceCount) {
         addSearch(q);
-        body.innerHTML = sections.join('')
-          + (failed.length ? `<p class="note error">Some sources could not be reached (${esc(failed.join(', '))}).</p>` : '');
+        const holder = body.querySelector('#search-notes');
+        if (holder) holder.innerHTML = notes.map((note) => `<p class="note error">${note}</p>`).join('');
       } else if (failed.length === 3) {
         body.innerHTML = emptyCard({
           iconName: 'cloud_off',
@@ -262,6 +293,59 @@ export function renderSearch(root, params, ctx) {
           text: 'Try another spelling, a shorter title, or browse a category instead.',
         });
       }
+    };
+
+    enabledSources().then((entries) => {
+      const wrap = body.querySelector('#search-source-shelves');
+      if (!wrap || !entries.length) return [];
+      wrap.innerHTML = entries.map((entry, i) => `<div data-ss="${i}">${shelfSkeleton(`${entry.name} · ${langLabel(entry.lang)}`)}</div>`).join('');
+      return Promise.all(entries.map(async (entry, i) => {
+        const heading = `${entry.name} · ${langLabel(entry.lang)}`;
+        try {
+          const result = await extSearch(entry, q, 1);
+          const items = result.items || [];
+          if (items.length) sourceCount += 1;
+          if (token === state.token && current() && body.contains(wrap)) {
+            const slot = wrap.querySelector(`[data-ss="${i}"]`);
+            if (slot) slot.innerHTML = items.length ? shelf(heading, items.map(mangaCard)) : '';
+          }
+        } catch (e) {
+          sourceFailed.push(entry.name);
+          if (token === state.token && current() && body.contains(wrap)) {
+            const slot = wrap.querySelector(`[data-ss="${i}"]`);
+            if (slot) slot.innerHTML = shelfNote(heading, `Could not search this source (${(e && e.message) || 'network error'}).`);
+          }
+        }
+      }));
+    }).catch(() => []).then(() => {
+      sourcesDone = true;
+      finish();
+    });
+
+    Promise.allSettled([
+      api.animeCatalog({ q, perPage: 24 }),
+      api.moviesSearch({ q, page: 1 }),
+      api.mangaSearch({ q, limit: 24 }),
+    ]).then((results) => {
+      if (token !== state.token || !current() || !body.isConnected) return;
+      const anime = results[0].status === 'fulfilled' ? results[0].value : null;
+      const movies = results[1].status === 'fulfilled' ? results[1].value : null;
+      const manga = results[2].status === 'fulfilled' ? results[2].value : null;
+      const sections = [];
+      if (anime) {
+        if (anime.items.length) sections.push(shelf('Anime', anime.items.map(animeCard)));
+      } else failed.push('anime');
+      if (movies) {
+        if (movies.items.length) sections.push(shelf('Movies & Series', movies.items.map(movieCard)));
+      } else failed.push('movies');
+      if (manga) {
+        if (manga.items.length) sections.push(shelf('Manga', manga.items.map(mangaCard)));
+      } else failed.push('manga');
+      coreSections = sections;
+      const holder = body.querySelector('#search-core');
+      if (holder) holder.innerHTML = sections.join('');
+      coreDone = true;
+      finish();
     });
   }
 
