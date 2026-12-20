@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [release, phone, github]
 created: "2026-10-21T02:06:28"
-updated: "2026-12-20T01:15:41"
+updated: "2026-12-20T01:23:24"
 updated: "2026-12-19T21:01:58"
 ---
 
@@ -123,3 +123,9 @@ is why `AGENTS.md` states the rule twice.
   summary: "2.0.13 (213) published through both scripts from commit f1926c5; signed with the same key as 2.0.12 (cert SHA-256 dc185916...:31:6B), universal APK sha256 2f3b31c02b600b567829738e576f42b808391c2245b29121ce992a069cd960e6, size 128172139. /releases/latest/download/version.json names 213, the release is not a prerelease, and tag v2.0.13 points at f1926c5. It carries the bounded manga reader with page/chapter refresh, the static glass nav bar, no poster crossfade, and the re-vendored MangaFire polyfill. No install on the phone was attempted."
   source: "publish-apk.mjs, publish-github.mjs, GitHub API, git ls-remote"
   affects: [phone-release-is-two-publishes, manga-reader-bounded-window-and-refresh, non-reader-ui-lag-fast-build, mangafire-api-v2-encrypted]
+
+- time: 2026-12-20T01:23:24
+  kind: evidence
+  summary: "2.0.13 tested as an in-place update on 52070e9f through the app's own updater: installed app.hanime.shell 2.0.12 showed Atualização disponível v2.0.13, downloaded 122 MB, asked once to allow installs from Nuvio, then installed in place. Result: versionCode 213, versionName 2.0.13, firstInstallTime unchanged (2026-12-19 20:57:49), lastUpdateTime 2026-12-20 01:22:01, and Continue Watching still showed Fool Night and World Trigger. The rotated key's update path works."
+  source: "adb 52070e9f, in-app updater, dumpsys package"
+  affects: [phone-release-is-two-publishes]
