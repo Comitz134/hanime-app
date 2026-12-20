@@ -275,6 +275,7 @@ internal fun MangaScreen(modifier: Modifier = Modifier) {
     val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
+        MangaSourcesApi.ensureLoaded()
         feed.options = runCatching { MangaApi.filters() }.getOrDefault(MangaFilters())
         // A shelf imported before the app stored an id per row has none to give,
         // so the ids are derived once here — one list read, matched locally —
@@ -291,9 +292,11 @@ internal fun MangaScreen(modifier: Modifier = Modifier) {
         MangaSuggestions.load()
     }
 
-    // Typing, or any filter, is a new catalogue — always from its first page.
-    // The debounce is the Search tab's, so a word typed at speed is one query.
-    LaunchedEffect(feed.query, feed.type, feed.status, feed.genre) {
+    // Typing, any filter or a new default source is a new catalogue — always
+    // from its first page. The debounce is the Search tab's, so a word typed
+    // at speed is one query.
+    val defaultMangaSource = MangaSourcesApi.state.default
+    LaunchedEffect(feed.query, feed.type, feed.status, feed.genre, defaultMangaSource) {
         if (feed.query.isNotBlank()) delay(350)
         if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
         feed.load(1)

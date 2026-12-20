@@ -703,6 +703,11 @@ h1, h2, h3, p { margin: 0; }
 .ms-toggle svg { width: 16px; height: 16px; }
 .ms-list .modal-note { text-align: center; }
 .manga-source-badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; background: var(--card); color: var(--text2); font-size: 12px; font-weight: 700; }
+.ms-default-select { width: auto; max-width: min(300px, 100%); min-width: 190px; flex: none; cursor: pointer; }
+.manga-default-note { padding: 0 var(--pad); margin: -6px 0 14px; color: var(--muted); font-size: 13px; }
+.manga-default-note strong { color: var(--text); font-weight: 600; }
+.manga-default-note a { color: var(--accent); text-decoration: none; }
+.manga-default-note a:hover { text-decoration: underline; }
 .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; margin-top: 16px; }
 .theme-opt {
   padding: 10px; border-radius: 16px;

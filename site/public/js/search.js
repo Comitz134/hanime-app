@@ -7,7 +7,9 @@ import {
   animeCard, movieCard, mangaCard,
 } from './ui.js';
 import { addSearch, getSearches } from './store.js';
-import { enabledSources, extPopular, extSearch } from './manga-sources.js';
+import {
+  enabledSources, extPopular, extSearch, defaultSource, defaultSourceId,
+} from './manga-sources.js';
 
 const LANGS = { all: 'Multi', en: 'English', id: 'Indonesian' };
 function langLabel(lang) {
@@ -123,9 +125,16 @@ export function renderSearch(root, params, ctx) {
         items = d.items.map(movieCard);
         hasNext = d.hasNext;
       } else if (state.type === 'manga') {
-        const d = await api.mangaSearch({ page, limit: 24 });
-        items = d.items.map(mangaCard);
-        hasNext = !!d.hasNext;
+        const entry = await defaultSource();
+        if (entry) {
+          const d = await extPopular(entry, page);
+          items = d.items.map(mangaCard);
+          hasNext = !!d.hasNext;
+        } else {
+          const d = await api.mangaSearch({ page, limit: 24 });
+          items = d.items.map(mangaCard);
+          hasNext = !!d.hasNext;
+        }
       }
       if (token !== state.token || !current() || !slot.isConnected) return;
       state.items = state.items.concat(items);
@@ -144,20 +153,32 @@ export function renderSearch(root, params, ctx) {
     }
   }
 
+  async function defaultPopularCards(limit = 20) {
+    const entry = await defaultSource();
+    if (entry) {
+      const d = await extPopular(entry, 1);
+      return { title: `Manga · ${entry.name}`, cards: d.items.map(mangaCard) };
+    }
+    const d = await api.mangaTrending(limit);
+    return { title: 'Manga', cards: d.items.map(mangaCard) };
+  }
+
   function paintDiscoverAll(slot, token) {
     const shelves = [
       { id: 'anime', title: 'Trending Anime', more: '/search?type=anime', load: () => api.animeCatalog({ perPage: 20 }).then((d) => d.items.map(animeCard)) },
       { id: 'movies', title: 'Movies', more: '/search?type=movie', load: () => api.moviesSearch({ type: 'movie' }).then((d) => d.items.map(movieCard)) },
       { id: 'tv', title: 'TV Series', more: '/search?type=tv', load: () => api.moviesSearch({ type: 'tv' }).then((d) => d.items.map(movieCard)) },
-      { id: 'manga', title: 'Manga', more: '/search?type=manga', load: () => api.mangaTrending(20).then((d) => d.items.map(mangaCard)) },
+      { id: 'manga', title: 'Manga', more: '/search?type=manga', load: () => defaultPopularCards(20) },
     ];
     slot.innerHTML = shelves.map((s) => `<div data-ds="${s.id}">${shelfSkeleton(s.title)}</div>`).join('');
     shelves.forEach((s) => {
       s.load()
-        .then((cards) => {
+        .then((out) => {
           if (token !== state.token || !current() || !slot.isConnected) return;
+          const cards = Array.isArray(out) ? out : (out && out.cards) || [];
+          const title = (!Array.isArray(out) && out && out.title) || s.title;
           const el = slot.querySelector(`[data-ds="${s.id}"]`);
-          if (el) el.innerHTML = cards.length ? shelf(s.title, cards, s.more) : shelfNote(s.title, 'Nothing here right now.');
+          if (el) el.innerHTML = cards.length ? shelf(title, cards, s.more) : shelfNote(title, 'Nothing here right now.');
         })
         .catch((e) => {
           if (token !== state.token || !current() || !slot.isConnected) return;
@@ -169,22 +190,38 @@ export function renderSearch(root, params, ctx) {
 
   function paintMangaShelves(container, token) {
     container.innerHTML = '';
+    const note = body.querySelector('#manga-default-note');
     enabledSources().then((entries) => {
-      if (token !== state.token || !current() || !container.isConnected || !entries.length) return;
-      container.innerHTML = entries.map((entry, i) => `<div data-ms="${i}">${shelfSkeleton(`${entry.name} · ${langLabel(entry.lang)}`)}</div>`).join('');
-      entries.forEach((entry, i) => {
-        const heading = `${entry.name} · ${langLabel(entry.lang)}`;
-        extPopular(entry, 1).then((result) => {
+      if (token !== state.token || !current() || !container.isConnected) return;
+      const wanted = defaultSourceId();
+      const primary = entries.find((entry) => entry.id === wanted) || null;
+      if (note) {
+        note.innerHTML = `Default source: <strong>${esc(primary ? primary.name : 'MangaFire')}</strong>${primary ? ` · ${esc(langLabel(primary.lang))}` : ''} · <a href="/settings" data-link>Change</a>`;
+      }
+      const extras = entries.filter((entry) => !primary || entry.id !== primary.id);
+      const shelves = [];
+      if (primary) {
+        shelves.push({
+          heading: 'MangaFire',
+          load: () => api.mangaSearch({ page: 1, limit: 24 }).then((d) => d.items.map(mangaCard)),
+        });
+      }
+      extras.forEach((entry) => shelves.push({
+        heading: `${entry.name} · ${langLabel(entry.lang)}`,
+        load: () => extPopular(entry, 1).then((result) => result.items.map(mangaCard)),
+      }));
+      if (!shelves.length) return;
+      container.innerHTML = shelves.map((s, i) => `<div data-ms="${i}">${shelfSkeleton(s.heading)}</div>`).join('');
+      shelves.forEach((s, i) => {
+        s.load().then((cards) => {
           if (token !== state.token || !current() || !container.isConnected) return;
           const el = container.querySelector(`[data-ms="${i}"]`);
           if (!el) return;
-          el.innerHTML = result.items.length
-            ? shelf(heading, result.items.map(mangaCard))
-            : shelfNote(heading, 'Nothing here right now.');
+          el.innerHTML = cards.length ? shelf(s.heading, cards) : shelfNote(s.heading, 'Nothing here right now.');
         }).catch((e) => {
           if (token !== state.token || !current() || !container.isConnected) return;
           const el = container.querySelector(`[data-ms="${i}"]`);
-          if (el) el.innerHTML = shelfNote(heading, `Could not load this source (${(e && e.message) || 'network error'}).`);
+          if (el) el.innerHTML = shelfNote(s.heading, `Could not load this source (${(e && e.message) || 'network error'}).`);
         });
       });
     }).catch(() => {});
@@ -205,6 +242,7 @@ export function renderSearch(root, params, ctx) {
       ${state.type === 'anime' ? `<div class="chips" role="tablist" aria-label="Anime sort" style="margin-top:-8px">
         ${CATALOGS.map((c) => `<button class="chip${state.catalog === c.id ? ' active' : ''}" type="button" role="tab" aria-selected="${state.catalog === c.id}" data-catalog="${c.id}">${c.label}</button>`).join('')}
       </div>` : ''}
+      ${state.type === 'manga' ? '<div id="manga-default-note" class="manga-default-note"></div>' : ''}
       <div id="discover-slot"></div>
       ${state.type === 'manga' ? '<div id="manga-source-shelves"></div>' : ''}`;
 
@@ -268,9 +306,11 @@ export function renderSearch(root, params, ctx) {
     const failed = [];
     const sourceFailed = [];
 
+    const stillHere = () => token === state.token && current() && body.isConnected;
+
     const finish = () => {
       if (!coreDone || !sourcesDone) return;
-      if (token !== state.token || !current() || !body.isConnected) return;
+      if (!stillHere()) return;
       const notes = [];
       if (failed.length) notes.push(`Some sources could not be reached (${esc(failed.join(', '))}).`);
       if (sourceFailed.length) {
@@ -295,55 +335,85 @@ export function renderSearch(root, params, ctx) {
       }
     };
 
-    enabledSources().then((entries) => {
+    enabledSources().catch(() => []).then((entries) => {
+      const wanted = defaultSourceId();
+      const primary = entries.find((entry) => entry.id === wanted) || null;
+      const extras = entries.filter((entry) => !primary || entry.id !== primary.id);
+      const shelfPlans = [];
+      if (primary) {
+        shelfPlans.push({
+          heading: 'MangaFire',
+          sourceName: 'MangaFire',
+          load: () => api.mangaSearch({ q, limit: 24 }).then((d) => d.items.map(mangaCard)),
+        });
+      }
+      extras.forEach((entry) => shelfPlans.push({
+        heading: `${entry.name} · ${langLabel(entry.lang)}`,
+        sourceName: entry.name,
+        load: () => extSearch(entry, q, 1).then((result) => result.items.map(mangaCard)),
+      }));
+
       const wrap = body.querySelector('#search-source-shelves');
-      if (!wrap || !entries.length) return [];
-      wrap.innerHTML = entries.map((entry, i) => `<div data-ss="${i}">${shelfSkeleton(`${entry.name} · ${langLabel(entry.lang)}`)}</div>`).join('');
-      return Promise.all(entries.map(async (entry, i) => {
-        const heading = `${entry.name} · ${langLabel(entry.lang)}`;
+      if (wrap && shelfPlans.length) {
+        wrap.innerHTML = shelfPlans.map((s, i) => `<div data-ss="${i}">${shelfSkeleton(s.heading)}</div>`).join('');
+      }
+      Promise.all((wrap ? shelfPlans : []).map(async (s, i) => {
         try {
-          const result = await extSearch(entry, q, 1);
-          const items = result.items || [];
-          if (items.length) sourceCount += 1;
-          if (token === state.token && current() && body.contains(wrap)) {
+          const cards = await s.load();
+          if (cards.length) sourceCount += 1;
+          if (stillHere() && wrap && body.contains(wrap)) {
             const slot = wrap.querySelector(`[data-ss="${i}"]`);
-            if (slot) slot.innerHTML = items.length ? shelf(heading, items.map(mangaCard)) : '';
+            if (slot) slot.innerHTML = cards.length ? shelf(s.heading, cards) : '';
           }
         } catch (e) {
-          sourceFailed.push(entry.name);
-          if (token === state.token && current() && body.contains(wrap)) {
+          sourceFailed.push(s.sourceName);
+          if (stillHere() && wrap && body.contains(wrap)) {
             const slot = wrap.querySelector(`[data-ss="${i}"]`);
-            if (slot) slot.innerHTML = shelfNote(heading, `Could not search this source (${(e && e.message) || 'network error'}).`);
+            if (slot) slot.innerHTML = shelfNote(s.heading, `Could not search this source (${(e && e.message) || 'network error'}).`);
           }
         }
-      }));
-    }).catch(() => []).then(() => {
-      sourcesDone = true;
-      finish();
-    });
+      })).then(() => {
+        sourcesDone = true;
+        finish();
+      });
 
-    Promise.allSettled([
-      api.animeCatalog({ q, perPage: 24 }),
-      api.moviesSearch({ q, page: 1 }),
-      api.mangaSearch({ q, limit: 24 }),
-    ]).then((results) => {
-      if (token !== state.token || !current() || !body.isConnected) return;
-      const anime = results[0].status === 'fulfilled' ? results[0].value : null;
-      const movies = results[1].status === 'fulfilled' ? results[1].value : null;
-      const manga = results[2].status === 'fulfilled' ? results[2].value : null;
-      const sections = [];
-      if (anime) {
-        if (anime.items.length) sections.push(shelf('Anime', anime.items.map(animeCard)));
-      } else failed.push('anime');
-      if (movies) {
-        if (movies.items.length) sections.push(shelf('Movies & Series', movies.items.map(movieCard)));
-      } else failed.push('movies');
-      if (manga) {
-        if (manga.items.length) sections.push(shelf('Manga', manga.items.map(mangaCard)));
-      } else failed.push('manga');
-      coreSections = sections;
-      const holder = body.querySelector('#search-core');
-      if (holder) holder.innerHTML = sections.join('');
+      const mangaCore = primary
+        ? extSearch(primary, q, 1).then((result) => ({ heading: `Manga · ${primary.name}`, cards: result.items || [] }))
+        : api.mangaSearch({ q, limit: 24 }).then((d) => ({ heading: 'Manga', cards: d.items || [] }));
+      Promise.allSettled([
+        api.animeCatalog({ q, perPage: 24 }),
+        api.moviesSearch({ q, page: 1 }),
+        mangaCore,
+      ]).then((results) => {
+        if (!stillHere()) return;
+        const anime = results[0].status === 'fulfilled' ? results[0].value : null;
+        const movies = results[1].status === 'fulfilled' ? results[1].value : null;
+        const manga = results[2].status === 'fulfilled' ? results[2].value : null;
+        const sections = [];
+        if (anime) {
+          if (anime.items.length) sections.push(shelf('Anime', anime.items.map(animeCard)));
+        } else failed.push('anime');
+        if (movies) {
+          if (movies.items.length) sections.push(shelf('Movies & Series', movies.items.map(movieCard)));
+        } else failed.push('movies');
+        if (manga) {
+          if (manga.cards.length) {
+            sourceCount += 1;
+            sections.push(shelf(manga.heading, manga.cards.map(mangaCard)));
+          }
+        } else if (primary) {
+          sourceFailed.push(primary.name);
+        } else {
+          failed.push('manga');
+        }
+        coreSections = sections;
+        const holder = body.querySelector('#search-core');
+        if (holder) holder.innerHTML = sections.join('');
+        coreDone = true;
+        finish();
+      });
+    }).catch(() => {
+      sourcesDone = true;
       coreDone = true;
       finish();
     });

@@ -429,6 +429,48 @@ public class MangaSourceTest {
         assertEquals(2, answer.getJSONArray("items").length());
     }
 
+    @Test
+    public void theChosenDefaultSourceDrivesBrowseAndLeadsSearch() throws Exception {
+        String a = "function search(q, page) { return { items: [{id:'a1',title:'A one'}], hasNext: false }; }\n"
+                + "function popular(page) { return search('', page); }\n";
+        String b = "function search(q, page) { return { items: [{id:'b1',title:'B one'}], hasNext: false }; }\n"
+                + "function popular(page) { return search('', page); }\n";
+        MangaSources.installForTest(Arrays.asList(source("alpha", a), source("beta", b)));
+
+        // First source is the default before anyone picks one.
+        assertEquals("alpha", MangaSources.primary().id);
+        assertEquals("alpha", MangaSources.state().getString("default"));
+
+        JSONObject changed = MangaSources.setDefault("beta");
+        assertEquals("beta", changed.getString("default"));
+        assertEquals("beta", MangaSources.primary().id);
+
+        // A browse asks the default source only.
+        JSONObject browse = MangaSources.search("", 1, 24, "", "", "");
+        assertEquals("beta:b1", browse.getJSONArray("items").getJSONObject(0).getString("id"));
+        assertEquals(1, browse.getJSONArray("items").length());
+
+        // A keyword search still asks every source, with the default first.
+        JSONObject mixed = MangaSources.search("one", 1, 24, "", "", "");
+        assertEquals("beta:b1", mixed.getJSONArray("items").getJSONObject(0).getString("id"));
+        assertEquals("alpha:a1", mixed.getJSONArray("items").getJSONObject(1).getString("id"));
+
+        // Turning the default off falls back to the next source and forgets it,
+        // so turning it back on does not silently take the default again.
+        MangaSources.toggle("beta", false);
+        assertEquals("alpha", MangaSources.primary().id);
+        assertEquals("alpha", MangaSources.state().getString("default"));
+        MangaSources.toggle("beta", true);
+        assertEquals("alpha", MangaSources.primary().id);
+
+        try {
+            MangaSources.setDefault("missing");
+            fail("a source that is not on became the default");
+        } catch (MangaSources.BadRepoException refused) {
+            assertTrue(refused.getMessage(), refused.getMessage().contains("Turn that source on"));
+        }
+    }
+
     // ------------------------------------------------------- bundled source
 
     /**

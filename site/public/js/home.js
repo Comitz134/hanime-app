@@ -7,6 +7,7 @@ import {
   esc, shelf, shelfNote, shelfSkeleton, animeCard, movieCard, mangaCard, landscapeCard,
 } from './ui.js';
 import { continueItems, mangaProgressItems } from './store.js';
+import { defaultSource, extPopular } from './manga-sources.js';
 
 export function formatLabel(format) {
   const map = {
@@ -147,7 +148,15 @@ export function renderHome(root, ctx) {
       id: 'manga',
       title: 'Manga',
       more: '/search?type=manga',
-      load: () => api.mangaTrending(20).then((d) => d.items.map(mangaCard)),
+      load: async () => {
+        const entry = await defaultSource();
+        if (entry) {
+          const d = await extPopular(entry, 1);
+          return { title: `Manga · ${entry.name}`, cards: d.items.map(mangaCard) };
+        }
+        const d = await api.mangaTrending(20);
+        return d.items.map(mangaCard);
+      },
     },
   ];
 
@@ -177,12 +186,14 @@ export function renderHome(root, ctx) {
     });
 
   for (const s of shelves) {
-    s.load()
-      .then((cards) => {
+    Promise.resolve(s.load())
+      .then((out) => {
         if (!current()) return;
+        const cards = Array.isArray(out) ? out : (out && out.cards) || [];
+        const title = (!Array.isArray(out) && out && out.title) || s.title;
         const slot = root.querySelector(`[data-shelf="${s.id}"]`);
         if (!slot || !slot.isConnected) return;
-        slot.innerHTML = cards.length ? shelf(s.title, cards, s.more) : shelfNote(s.title, 'Nothing here right now.');
+        slot.innerHTML = cards.length ? shelf(title, cards, s.more) : shelfNote(title, 'Nothing here right now.');
       })
       .catch((e) => {
         if (!current()) return;

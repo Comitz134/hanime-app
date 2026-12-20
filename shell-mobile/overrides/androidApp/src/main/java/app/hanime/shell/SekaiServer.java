@@ -623,6 +623,18 @@ final class SekaiServer {
                     }
                 }
 
+                case "/manga/sources/default.json": {
+                    String id = text(q, "id");
+                    if (id.isEmpty()) return repoError("Choose a source.");
+                    try {
+                        return Resp.json(200, MangaSources.setDefault(id).toString());
+                    } catch (MangaSources.BadRepoException refused) {
+                        return repoError(refused.getMessage());
+                    } catch (Exception failed) {
+                        return repoError("That default source could not be saved: " + mangaMessage(failed));
+                    }
+                }
+
                 case "/manga/reader.json": {
                     // The reader panel is one object the client owns: it asks for
                     // it when a chapter opens, and writes it back when the panel

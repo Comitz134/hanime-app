@@ -37,7 +37,7 @@ static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
 | `public/js/ui.js`, `player.js` | cards, shelves, skeletons, toasts, modals, stream picker, full-screen embed player, reader |
 | `public/js/home.js`, `search.js`, `library.js`, `settings.js`, `anime.js`, `movies.js`, `manga.js` | page views |
 | `public/js/manga-api.js`, `mangafire-polyfill.js` | vendored MangaFire v2 client (the signer is checked and repaired by `server/scripts/mangafire-signer.mjs`) |
-| `public/js/manga-sources.js`, `cheerio.js` | Keiyoushi web-port sources: repository index, browser extension host, cookie jar, search/popular/title/chapter/page calls, cross-source lookup for MangaFire titles; `cheerio.js` is a vendored cheerio 1.0.0 browser bundle (MIT) for the extension host |
+| `public/js/manga-sources.js`, `cheerio.js` | Keiyoushi web-port sources: repository index, browser extension host, cookie jar, default-source preference, search/popular/title/chapter/page calls, cross-source lookup for MangaFire titles; `cheerio.js` is a vendored cheerio 1.0.0 browser bundle (MIT) for the extension host |
 
 ## Look
 

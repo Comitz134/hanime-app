@@ -67,6 +67,8 @@ internal data class MangaSourceInfo(
 private data class MangaSourcesResponse(
     val repos: List<MangaSourceRepo> = emptyList(),
     val sources: List<MangaSourceInfo> = emptyList(),
+    /** The source id Home and browsing use; empty when no source is on. */
+    val default: String = "",
 )
 
 /** One catalogue inside a Mihon extension package. */
@@ -121,6 +123,8 @@ internal data class MangaSourcesState(
     val loading: Boolean = false,
     val repos: List<MangaSourceRepo> = emptyList(),
     val sources: List<MangaSourceInfo> = emptyList(),
+    /** The source id Home and browsing use; empty when no source is on. */
+    val default: String = "",
     /** A repository URL that is being added, refreshed or removed, or "add". */
     val busy: String? = null,
     val error: String? = null,
@@ -156,6 +160,7 @@ internal object MangaSourcesApi {
                 loading = false,
                 repos = answer.repos,
                 sources = answer.sources,
+                default = answer.default,
             )
         } catch (e: Exception) {
             state = state.copy(loading = false, error = messageOf(e))
@@ -190,6 +195,13 @@ internal object MangaSourcesApi {
         http.get("$MANGA_SERVER/manga/sources/toggle.json") {
             parameter("id", id)
             parameter("on", if (enabled) 1 else 0)
+        }
+    }
+
+    /** Pick the catalogue Home and browsing use; search still asks every enabled source. */
+    suspend fun setDefault(id: String): String? = write("default:$id") {
+        http.get("$MANGA_SERVER/manga/sources/default.json") {
+            parameter("id", id)
         }
     }
 
@@ -253,7 +265,11 @@ internal object MangaSourcesApi {
                 return refusal(text, response.status.value)
             }
             val answer = sourcesJson.decodeFromString<MangaSourcesResponse>(text)
-            state = MangaSourcesState(repos = answer.repos, sources = answer.sources)
+            state = MangaSourcesState(
+                repos = answer.repos,
+                sources = answer.sources,
+                default = answer.default,
+            )
             null
         } catch (e: Exception) {
             state = state.copy(busy = null)

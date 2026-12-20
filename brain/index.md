@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-20T03:40:26.281Z._
+_Auto-generated. Last updated 2026-12-20T04:19:34.421Z._
 
 - [account-carries-manga-shelf-and-mal](pages/account-carries-manga-shelf-and-mal.md) — category: ? | status: ? | The account's per-profile settings blob (v5) carries two fork fields: `manga_library`, the JSON that `MangaApi.library()` returns, and `mal_
 - [account-settings-push-is-three-args](pages/account-settings-push-is-three-args.md) — category: ? | status: ? | This app uses a Nuvio Supabase project whose `sync_push_profile_settings_blob` has exactly three parameters: `p_platform`, `p_profile_id`, `
@@ -10,6 +10,7 @@ _Auto-generated. Last updated 2026-12-20T03:40:26.281Z._
 - [fork-carried-as-overrides](pages/fork-carried-as-overrides.md) — category: ? | status: ? | shell/ and shell-mobile/ are upstream Nuvio forks kept as overrides/ slices applied over .upstream/, so every edit belongs in overrides/ or
 - [lunarx-api-host-and-origin](pages/lunarx-api-host-and-origin.md) — category: concept | tags: [anime, lunarx, server, phone, website] | LunarX moved its anime site to **lunarx.lol** and its API to **api.lunarx.cz**.
 - [manga-cdn-page-referer](pages/manga-cdn-page-referer.md) — category: ? | status: ? | Reading a chapter from mangafire opened black: the page list arrived, but every image in it failed. The cause was how the image proxy decide
+- [manga-default-source](pages/manga-default-source.md) — category: concept | tags: [manga, website, phone, settings] | The manga home/browse catalogue is selectable per client. MangaFire stays the default until the reader picks another enabled Keiyoushi sourc
 - [manga-downloads-are-files](pages/manga-downloads-are-files.md) — category: ? | status: ? | The Manga tab can keep chapters on the phone. A saved chapter is a directory of page images under the app's own files (`filesDir/manga-offli
 - [manga-extension-repositories](pages/manga-extension-repositories.md) — category: ? | status: ? | The Manga tab's catalogues come from repositories, plural. Settings -> Content & discovery -> Manga sources lists them under one plus, and t
 - [manga-extensions-survive-r8](pages/manga-extensions-survive-r8.md) — category: ? | status: ? | The release build is minified (R8 + resource shrinking), and the manga sources only survive it because `composeApp/proguard-rules.pro` keeps

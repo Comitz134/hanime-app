@@ -73,6 +73,8 @@ final class MangaSources {
     /** The preference file the manga area already uses; positions and marks live here too. */
     private static final String PREFS = "sekai-manga";
     private static final String KEY = "sources.v1";
+    /** The source id picked for Home and browse; absent means the first enabled source. */
+    private static final String DEFAULT = "default.v1";
 
     /** The built-in repository's address. Not fetched: its files are in the APK. */
     static final String BUILTIN = "builtin://sekai";
@@ -97,6 +99,7 @@ final class MangaSources {
 
     private static Context application;
     private static boolean loaded;
+    private static String defaultId = "";
     private static final List<Repo> repos = new ArrayList<>();
 
     private MangaSources() {
@@ -241,6 +244,7 @@ final class MangaSources {
         loaded = true;
 
         SharedPreferences prefs = prefs();
+        defaultId = prefs == null ? "" : prefs.getString(DEFAULT, "");
         String raw = prefs == null ? null : prefs.getString(KEY, null);
         if (raw != null && !raw.trim().isEmpty()) {
             try {
@@ -460,6 +464,22 @@ final class MangaSources {
         }
     }
 
+    private static void persistDefault() {
+        SharedPreferences prefs = prefs();
+        if (prefs == null) return;
+        prefs.edit().putString(DEFAULT, defaultId == null ? "" : defaultId).apply();
+    }
+
+    /** Drop a remembered default that is no longer installed and on. */
+    private static void keepDefaultValid() {
+        if (defaultId == null || defaultId.isEmpty()) return;
+        for (Source source : enabledSources()) {
+            if (source.id.equals(defaultId)) return;
+        }
+        defaultId = "";
+        persistDefault();
+    }
+
     /** The shelf as the preference file holds it. */
     private static String stored() throws JSONException {
         JSONArray rows = new JSONArray();
@@ -528,7 +548,9 @@ final class MangaSources {
                     sourceRows.put(source.json().put("repo", repo.url));
                 }
             }
-            out.put("repos", repoRows).put("sources", sourceRows);
+            Source chosen = primary();
+            out.put("repos", repoRows).put("sources", sourceRows)
+                    .put("default", chosen == null ? "" : chosen.id);
         } catch (JSONException impossible) {
             // Every field above is a primitive or an array; this cannot happen.
         }
@@ -553,9 +575,15 @@ final class MangaSources {
     }
 
     /** The source a browse or the trending shelf asks. Null when the reader turned them all off. */
-    static Source primary() {
+    static synchronized Source primary() {
         List<Source> enabled = enabledSources();
-        return enabled.isEmpty() ? null : enabled.get(0);
+        if (enabled.isEmpty()) return null;
+        if (defaultId != null && !defaultId.isEmpty()) {
+            for (Source source : enabled) {
+                if (source.id.equals(defaultId)) return source;
+            }
+        }
+        return enabled.get(0);
     }
 
     /**
@@ -645,6 +673,7 @@ final class MangaSources {
             if (repo.builtin) throw new BadRepoException("The built-in repository cannot be removed.");
             repos.remove(i);
             persist();
+            keepDefaultValid();
             return state();
         }
         throw new BadRepoException("That repository is not installed.");
@@ -723,6 +752,7 @@ final class MangaSources {
             }
             repos.set(i, fresh);
             persist();
+            keepDefaultValid();
             return state();
         }
         throw new BadRepoException("That repository is not installed.");
@@ -730,6 +760,27 @@ final class MangaSources {
 
     static synchronized JSONObject toggle(String id, boolean on) throws Exception {
         return toggle("", id, on);
+    }
+
+    /**
+     * Pick the default catalogue: Home, trending and browsing use it. Search
+     * still asks every enabled source, with the default's section first.
+     */
+    static synchronized JSONObject setDefault(String id) throws Exception {
+        ensure(application);
+        String wanted = id == null ? "" : id.trim();
+        if (wanted.isEmpty()) throw new BadRepoException("Choose a source.");
+        boolean on = false;
+        for (Source source : enabledSources()) {
+            if (source.id.equals(wanted)) {
+                on = true;
+                break;
+            }
+        }
+        if (!on) throw new BadRepoException("Turn that source on before making it the default.");
+        defaultId = wanted;
+        persistDefault();
+        return state();
     }
 
     /**
@@ -754,6 +805,7 @@ final class MangaSources {
                 source.enabled = on;
                 if (!on && "mihon".equals(repo.format)) disable(repo, id);
                 persist();
+                keepDefaultValid();
                 return state();
             }
             if (on && "mihon".equals(repo.format)) {
@@ -763,6 +815,7 @@ final class MangaSources {
                         if (!source.id.equals(id)) continue;
                         enable(repo, source);
                         persist();
+                        keepDefaultValid();
                         return state();
                     }
                 }
@@ -1072,6 +1125,7 @@ final class MangaSources {
                     else disable(repo, source.id);
                 }
                 persist();
+                keepDefaultValid();
                 return repoDetail(url);
             }
             throw new BadRepoException("That extension is not in this repository.");
@@ -1191,6 +1245,15 @@ final class MangaSources {
         } else {
             live = enabledSources();
             if (live.isEmpty()) return empty(page);
+            Source preferred = primary();
+            if (preferred != null) {
+                List<Source> ordered = new ArrayList<>();
+                ordered.add(preferred);
+                for (Source source : live) {
+                    if (!source.id.equals(preferred.id)) ordered.add(source);
+                }
+                live = ordered;
+            }
         }
 
         if (live.size() == 1) {
@@ -1459,11 +1522,13 @@ final class MangaSources {
         repo.sources.addAll(sources);
         repos.clear();
         repos.add(repo);
+        defaultId = "";
         loaded = true;
     }
 
     static synchronized void resetForTest() {
         repos.clear();
+        defaultId = "";
         loaded = false;
         application = null;
         fetch = new HttpFetch();

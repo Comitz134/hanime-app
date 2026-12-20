@@ -23,7 +23,11 @@ export const SEED_MANGA_REPO = {
 
 const REPOS_KEY = 'sekai:web:manga-repos:v1';
 const ENABLED_KEY = 'sekai:web:manga-sources:v1';
+const DEFAULT_KEY = 'sekai:web:manga-default:v1';
 const PREFS_PREFIX = 'sekai:web:manga-prefs:v1:';
+
+/** The sentinel id for MangaFire, the catalogue that needs no web source. */
+export const MANGAFIRE_SOURCE_ID = 'mangafire';
 // MangaDex and MangaPill work without any account or extra setup, so the site
 // starts with two sources that can load pages on a first visit. Everything
 // else stays off until the reader picks it in Settings -> Manga sources.
@@ -291,6 +295,7 @@ export function removeMangaRepo(url) {
       const drop = new Set(repo.extensions.map((e) => e.id));
       const kept = enabledSourceIds().filter((id) => !drop.has(id));
       writeJson(ENABLED_KEY, kept);
+      if (drop.has(defaultSourceId())) writeJson(DEFAULT_KEY, '');
       for (const id of drop) {
         sourceIndex.delete(id);
         sourceCache.delete(id);
@@ -321,9 +326,34 @@ export function setSourceEnabled(id, on) {
   if (!on && has) {
     const at = current.indexOf(id);
     current.splice(at, 1);
+    if (defaultSourceId() === id) writeJson(DEFAULT_KEY, '');
   }
   writeJson(ENABLED_KEY, current);
   emitChange();
+}
+
+/** The source id the reader picked as default, or MANGAFIRE_SOURCE_ID. */
+export function defaultSourceId() {
+  const stored = readJson(DEFAULT_KEY, '');
+  return typeof stored === 'string' && stored ? stored : MANGAFIRE_SOURCE_ID;
+}
+
+/** Set the default catalogue. MangaFire is stored as the absence of a web source. */
+export function setDefaultSource(id) {
+  const value = String(id || '').trim();
+  writeJson(DEFAULT_KEY, value && value !== MANGAFIRE_SOURCE_ID ? value : '');
+  emitChange();
+}
+
+/**
+ * The enabled web source that is the default, or null when MangaFire is the
+ * default (or the chosen source has been turned off since).
+ */
+export async function defaultSource() {
+  const id = defaultSourceId();
+  if (id === MANGAFIRE_SOURCE_ID) return null;
+  const entries = await enabledSources();
+  return entries.find((entry) => entry.id === id) || null;
 }
 
 /** The entry behind a source id, if any loaded repository has it. */

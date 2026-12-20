@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Refresh
@@ -76,6 +77,7 @@ internal fun MangaSourcesSettings(isTablet: Boolean) {
     val scope = rememberCoroutineScope()
     var adding by rememberSaveable { mutableStateOf(false) }
     var opening by remember { mutableStateOf<MangaSourceRepo?>(null) }
+    var choosingDefault by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) { MangaSourcesApi.ensureLoaded() }
@@ -100,6 +102,26 @@ internal fun MangaSourcesSettings(isTablet: Boolean) {
         },
     ) {
         SettingsGroup(isTablet = isTablet) {
+            val enabled = state.sources.filter { it.enabled }
+            val currentDefault = enabled.firstOrNull { it.id == state.default } ?: enabled.firstOrNull()
+            SettingsNavigationRow(
+                title = "Default source",
+                description = (currentDefault?.let { "${it.name} · ${sourceLine(it)}" } ?: "No source is on")
+                    + " · Home and browsing",
+                isTablet = isTablet,
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowRight,
+                        contentDescription = "Choose default source",
+                        tint = tokens.colors.textMuted,
+                    )
+                },
+                onClick = {
+                    notice = null
+                    choosingDefault = true
+                },
+            )
+            if (state.repos.isNotEmpty() || state.loading) SettingsGroupDivider(isTablet)
             when {
                 state.repos.isEmpty() && state.loading -> Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
@@ -162,11 +184,31 @@ internal fun MangaSourcesSettings(isTablet: Boolean) {
         }
 
         Text(
-            text = "Search asks every source you leave on. Mangafire is built in; the rest come from the repositories above, as scripts or as Mihon extensions.",
+            text = "Home and browsing use the default source. Search asks every source you leave on. Mangafire is built in; the rest come from the repositories above, as scripts or as Mihon extensions.",
             style = MaterialTheme.typography.bodySmall,
             color = tokens.colors.textMuted,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
         )
+
+        if (choosingDefault) {
+            DefaultSourceDialog(
+                sources = state.sources.filter { it.enabled },
+                current = state.default,
+                busy = state.busy != null,
+                isTablet = isTablet,
+                onDismiss = { choosingDefault = false },
+                onPick = { id ->
+                    scope.launch {
+                        val refused = MangaSourcesApi.setDefault(id)
+                        if (refused != null) {
+                            notice = refused
+                        } else {
+                            choosingDefault = false
+                        }
+                    }
+                },
+            )
+        }
 
         opening?.let { repo ->
             RepoPickerDialog(
@@ -192,6 +234,94 @@ internal fun MangaSourcesSettings(isTablet: Boolean) {
                 refused
             },
         )
+    }
+}
+
+/**
+ * The picker behind Settings -> Manga sources -> Default source.
+ *
+ * It lists the catalogues that are actually on - built-in Mangafire and every
+ * enabled script or extension source - because a source that is off cannot
+ * answer a browse. The current default carries a check mark.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DefaultSourceDialog(
+    sources: List<MangaSourceInfo>,
+    current: String,
+    busy: Boolean,
+    isTablet: Boolean,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    BasicAlertDialog(onDismissRequest = { if (!busy) onDismiss() }) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = tokens.components.dialogMaxWidth),
+            shape = tokens.shapes.dialog,
+            color = tokens.colors.surfaceDialog,
+            border = BorderStroke(tokens.borders.thin, SurfaceEdge),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Default manga source",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = tokens.colors.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Home and browsing use this source. Search still asks every source that is on.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.colors.textMuted,
+                        )
+                    }
+                    TextButton(onClick = onDismiss, enabled = !busy) {
+                        Text("Close", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                if (sources.isEmpty()) {
+                    Text(
+                        text = "No source is on. Turn on a source in a repository first.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.colors.textMuted,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                        items(sources, key = { it.id }) { source ->
+                            SettingsNavigationRow(
+                                title = source.name.ifBlank { source.id },
+                                description = sourceLine(source),
+                                enabled = !busy,
+                                isTablet = isTablet,
+                                trailingContent = {
+                                    if (source.id == current) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Current default",
+                                            tint = tokens.colors.accent,
+                                        )
+                                    }
+                                },
+                                onClick = { onPick(source.id) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

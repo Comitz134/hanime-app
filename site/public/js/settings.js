@@ -250,13 +250,30 @@ export function renderSettings(root, ctx) {
     if (!body) return;
     if (!body.querySelector('.ms-repos')) body.innerHTML = '<p class="sub">Loading manga repositories…</p>';
     let repos;
+    let entries;
     try {
-      repos = await mangaSources.mangaRepositories();
+      [repos, entries] = await Promise.all([
+        mangaSources.mangaRepositories(),
+        mangaSources.enabledSources().catch(() => []),
+      ]);
     } catch (e) {
       repos = [];
+      entries = [];
     }
     if (!current() || !card.isConnected || !body.isConnected) return;
+    const storedDefault = mangaSources.defaultSourceId();
+    const currentDefault = storedDefault === mangaSources.MANGAFIRE_SOURCE_ID
+      || entries.some((entry) => entry.id === storedDefault)
+      ? storedDefault
+      : mangaSources.MANGAFIRE_SOURCE_ID;
     body.innerHTML = `
+      <div class="set-row ms-default">
+        <div><div class="t">Default manga source</div><div class="d">Home, Discover and the main Manga search shelf use this source. Other enabled sources stay in their own shelves.</div></div>
+        <select class="input ms-default-select" id="ms-default-source" aria-label="Default manga source">
+          <option value="${esc(mangaSources.MANGAFIRE_SOURCE_ID)}"${currentDefault === mangaSources.MANGAFIRE_SOURCE_ID ? ' selected' : ''}>MangaFire</option>
+          ${entries.map((entry) => `<option value="${esc(entry.id)}"${entry.id === currentDefault ? ' selected' : ''}>${esc(entry.name)} · ${esc(sourceLangLabel(entry.lang))}</option>`).join('')}
+        </select>
+      </div>
       <div class="ms-repos">
         ${repos.map((repo, i) => `<div class="set-row ms-repo">
           <div><div class="t">${esc(repo.name)}${repo.seeded ? ' <span class="badge">Seeded</span>' : ''}</div>
@@ -272,7 +289,7 @@ export function renderSettings(root, ctx) {
         <button class="btn btn-soft" type="button" id="ms-repo-add">Add repository</button>
       </div>
       <div class="acc-note" id="ms-repo-note" hidden></div>
-      <p class="acc-small">Keiyoushi's own repository holds Android extensions, which a browser cannot run. The seeded Keiyoushi (web port) is Tsuyoushi: the same Keiyoushi sources rebuilt in browser JavaScript. MangaFire stays available for catalogues; for pages that load here, use an enabled web source.</p>`;
+      <p class="acc-small">Keiyoushi's own repository holds Android extensions, which a browser cannot run. The seeded Keiyoushi (web port) is Tsuyoushi: the same Keiyoushi sources rebuilt in browser JavaScript. Pick any enabled source as the default for Home, Discover and search. MangaFire stays available as another source; for pages that load here, use an enabled web source.</p>`;
 
     const note = body.querySelector('#ms-repo-note');
     const showNote = (text, isError) => {
@@ -315,6 +332,13 @@ export function renderSettings(root, ctx) {
     };
     addBtn?.addEventListener('click', add);
     input?.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+    const defaultSelect = body.querySelector('#ms-default-source');
+    defaultSelect?.addEventListener('change', () => {
+      mangaSources.setDefaultSource(defaultSelect.value);
+      const label = defaultSelect.options[defaultSelect.selectedIndex]?.textContent || 'MangaFire';
+      toast(`Default manga source: ${label}`);
+      paintMangaSources();
+    });
   };
 
   const wireAccount = () => {
