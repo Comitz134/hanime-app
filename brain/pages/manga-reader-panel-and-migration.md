@@ -6,7 +6,9 @@ status: active
 tags: [manga, reader, migration, downloads, sources, ui]
 created: "2026-10-25T04:30:00"
 updated: "2026-10-25T05:20:00"
+updated: "2026-12-20T05:28:31"
 ---
+
 
 <!-- compiled_truth -->
 Four changes in `shell-mobile/overrides`: the title page's fourth tile is Migrate instead of a WebView onto the site, the reader's settings sheet is the site's Layout/Image panel, the Library's Transferências screen lists downloaded manga, and a repository's picker filters to sources that are on. A script source switched off now stays listed, off, instead of being removed from its repository.
@@ -86,3 +88,9 @@ Committed as 18d5e51 and 83fe322, pushed to main, and shipped in the 2.0.7 relea
   summary: "shipped as 2.0.7 (207) from 83fe322, sha256 992c4491; the clean install confirmed Home's seeded catalogues, Trending from Mangafire under R8, the Migrate tile, the reader panel, Only on and the empty Transferencias screen"
   source: "publish-apk.mjs, publish-github.mjs, clean install on 52070e9f"
   affects: [manga-reader-panel-and-migration, phone-release-is-two-publishes]
+
+- time: 2026-12-20T05:28:31
+  kind: note
+  summary: "Migration title load crashed after moving to a Keiyoushi extension with IllegalStateException: getMangaUpdate must not be called concurrently for same manga; 2.0.18 serialises the extension's update calls per manga"
+  source: "2.0.18 on 52070e9f, MihonExtensions.kt"
+  affects: [manga-reader-panel-and-migration, manga-extension-repositories]

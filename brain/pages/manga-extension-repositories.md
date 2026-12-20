@@ -6,7 +6,9 @@ status: active
 tags: [manga, sources, mihon, extensions, settings]
 created: "2026-10-23T22:32:36"
 updated: "2026-10-27T18:42:37"
+updated: "2026-12-20T05:28:31"
 ---
+
 
 <!-- compiled_truth -->
 The Manga tab's catalogues come from repositories, plural. Settings -> Content & discovery -> Manga sources lists them under one plus, and tapping a repository opens what it offers so the reader picks extensions and sources. Two index formats are read by `MangaRepoIndex`: a SEKAI `index.json` of JavaScript sources, and a Mihon repository (`index.pb` gzipped protobuf or `index.min.json`) whose entries are Android extension APKs.
@@ -44,6 +46,10 @@ A page's `imageUrl` is not always absolute: MangaDex returns a path and keeps th
 On 52070e9f, with keiyoushi installed from Settings: the row reads "1426 extensions · 2 of 2422 on", the picker filters to "MangaDex" ("v1.6.0 · 61 sources · AF, SQ, AR, AZ +57 · 1 on · 18+") and lists its 61 sources, the extension switch writes through (61 on, shelf 62) and back. Search returned extension cards beside Mangafire and MangaDex-script ones, `title.json` returned the extension's metadata, `chapters.json` its chapter list, and `pages.json` absolute CDN addresses that the page proxy served as a 200 image/jpeg of 454,385 bytes. A dead site (ComicK, HTTP 522) is reported per source in `errors` and does not fail the search.
 
 After the Injekt fix, same phone and the same enabled sources (ComicK, MangaDex, Omega Scans): "the" and "love" return an Omega Scans section of 12 cards beside Mangafire and the two MangaDex, five searches in a row leave the process alive, and the Manga screen draws the Omega heading with its row. ComicK still answers HTTP 522 and is still only a row in `errors`.
+
+## One update at a time per manga
+
+Newer Keiyoushi sources guard `Generated.getMangaUpdate` and throw `IllegalStateException: getMangaUpdate must not be called concurrently for same manga` when two calls for the same manga overlap. The title page asks `/manga/title.json` and `/manga/chapters.json` together, and both routes call `getMangaUpdate` on the shared source instance, so opening or migrating to an extension title failed with HTTP 502 and that message. `MihonExtensions` now wraps both calls in one of 64 striped `Mutex` locks keyed by package, source id and manga URL. The second call waits instead of failing; native and script sources still fetch title and chapters together. On 2.0.17 two concurrent requests to Asura Scans gave title 200 and chapters 502 with that message; on 2.0.18 (52070e9f) four concurrent pairs across Asura Scans and Thunder Scans all gave 200 with real chapter counts (290 and 24) and no matching logcat line.
 
 ## What it does not do
 
@@ -95,3 +101,15 @@ After the Injekt fix, same phone and the same enabled sources (ComicK, MangaDex,
   summary: Rewrote compiled_truth to the new best understanding
   source: "MangaSources.java seedKeiyoushi / fillSeededCounts, 2.0.9 on 52070e9f"
   affects: [manga-extension-repositories]
+
+- time: 2026-12-20T05:28:31
+  kind: decision
+  summary: Record getMangaUpdate serialisation per manga and the 2.0.18 migration crash fix
+  source: "MihonExtensions.kt, 2.0.18 on 52070e9f"
+  affects: [manga-extension-repositories]
+
+- time: 2026-12-20T05:28:31
+  kind: decision
+  summary: "MihonExtensions serialises getMangaUpdate per manga (64 striped Mutex locks keyed by package, source id and URL) so the title page's parallel details and chapters requests wait instead of throwing; fixed the post-migrate crash in 2.0.18"
+  source: "MihonExtensions.kt, concurrent title/chapters test on 52070e9f (2.0.17: 200/502, 2.0.18: 200/200 x4)"
+  affects: [manga-extension-repositories, manga-reader-panel-and-migration]

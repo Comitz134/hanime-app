@@ -50,6 +50,17 @@ object MihonExtensions {
     private const val META_SOURCE_CLASS = "tachiyomi.extension.class"
 
     private val mutex = Mutex()
+    /**
+     * Serialises getMangaUpdate calls for the same catalogue and manga.
+     *
+     * Newer Keiyoushi extensions guard `Generated.getMangaUpdate` and throw
+     * "getMangaUpdate must not be called concurrently for same manga" when the
+     * title page asks for details and chapters at once. The title page runs
+     * both requests together, so the second call queues here behind the first.
+     * Striped locks keep the table bounded while the same manga always waits on
+     * the same lock.
+     */
+    private val updateLocks = Array(64) { Mutex() }
     private val loaded = HashMap<String, Map<Long, Source>>()
     private lateinit var appContext: Context
 
@@ -122,6 +133,11 @@ object MihonExtensions {
         }
     }
 
+    private fun updateLock(pkg: String, sourceId: Long, url: String): Mutex {
+        val hash = 31 * (31 * (31 * pkg.hashCode() + sourceId.hashCode()) + url.hashCode())
+        return updateLocks[(hash and 0x7fffffff) % updateLocks.size]
+    }
+
     /** `/manga/title.json` for one extension source. */
     @JvmStatic
     fun title(apk: String, pkg: String, sourceId: Long, url: String): String = guarded {
@@ -129,7 +145,9 @@ object MihonExtensions {
             val source = sourceFor(apk, pkg, sourceId)
             withContext(Dispatchers.IO) {
                 val manga = source.mangaFor(url)
-                val answer = source.getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false)
+                val answer = updateLock(pkg, sourceId, url).withLock {
+                    source.getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false)
+                }
                 card(answer.manga).toString()
             }
         }
@@ -142,7 +160,9 @@ object MihonExtensions {
             val source = sourceFor(apk, pkg, sourceId)
             withContext(Dispatchers.IO) {
                 val manga = source.mangaFor(url)
-                val answer = source.getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true)
+                val answer = updateLock(pkg, sourceId, url).withLock {
+                    source.getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true)
+                }
                 val out = JSONArray()
                 for (chapter in answer.chapters.take(2000)) {
                     out.put(
