@@ -685,6 +685,10 @@ h1, h2, h3, p { margin: 0; }
 .ms-add .btn { flex: none; }
 .ms-modal { width: min(620px, 100%); }
 .ms-filter { margin-bottom: 12px; background: var(--card); }
+.mo-modal { width: min(560px, 100%); }
+.mo-step { margin-bottom: 4px; font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.mo-summary { display: flex; justify-content: space-between; gap: 10px; margin: -4px 2px 10px; font-size: 12px; color: var(--muted); }
+.mo-modal .acc-note { margin-top: 10px; }
 .ms-list { display: flex; flex-direction: column; gap: 6px; max-height: min(46vh, 430px); overflow: auto; padding-right: 4px; }
 .ms-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;

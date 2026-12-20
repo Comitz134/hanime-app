@@ -471,6 +471,16 @@ public class MangaSourceTest {
         }
     }
 
+    @Test
+    public void theFirstRunSetupFlagStartsOffAndIsRemembered() throws Exception {
+        MangaSources.installForTest(Arrays.asList(source("alpha", DEMO_SCRIPT)));
+
+        assertFalse(MangaSources.state().getBoolean("onboarded"));
+        JSONObject done = MangaSources.completeOnboarding();
+        assertTrue(done.getBoolean("onboarded"));
+        assertTrue(MangaSources.state().getBoolean("onboarded"));
+    }
+
     // ------------------------------------------------------- bundled source
 
     /**

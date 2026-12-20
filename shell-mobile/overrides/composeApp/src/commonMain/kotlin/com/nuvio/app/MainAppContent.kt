@@ -121,6 +121,7 @@ import com.nuvio.app.features.library.showTrackingMembershipRewriteFeedback
 import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.library.toMetaPreview
 import com.nuvio.app.features.manga.MangaNav
+import com.nuvio.app.features.manga.MangaOnboardingHost
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -2099,6 +2100,8 @@ internal fun MainAppContent(
                     profileSwitchLoading = false
                 }
             }
+
+            MangaOnboardingHost(visible = !launchOverlayVisible)
 
             NuvioFloatingPrompt(
                 visible = resumePromptItem != null,

@@ -75,6 +75,8 @@ final class MangaSources {
     private static final String KEY = "sources.v1";
     /** The source id picked for Home and browse; absent means the first enabled source. */
     private static final String DEFAULT = "default.v1";
+    /** Set once the first-run manga setup popup is finished or dismissed. */
+    private static final String ONBOARDING = "onboarding.v1";
 
     /** The built-in repository's address. Not fetched: its files are in the APK. */
     static final String BUILTIN = "builtin://sekai";
@@ -100,6 +102,7 @@ final class MangaSources {
     private static Context application;
     private static boolean loaded;
     private static String defaultId = "";
+    private static boolean onboardingDone = false;
     private static final List<Repo> repos = new ArrayList<>();
 
     private MangaSources() {
@@ -245,6 +248,7 @@ final class MangaSources {
 
         SharedPreferences prefs = prefs();
         defaultId = prefs == null ? "" : prefs.getString(DEFAULT, "");
+        onboardingDone = prefs != null && prefs.getBoolean(ONBOARDING, false);
         String raw = prefs == null ? null : prefs.getString(KEY, null);
         if (raw != null && !raw.trim().isEmpty()) {
             try {
@@ -464,6 +468,12 @@ final class MangaSources {
         }
     }
 
+    private static void persistOnboarding() {
+        SharedPreferences prefs = prefs();
+        if (prefs == null) return;
+        prefs.edit().putBoolean(ONBOARDING, onboardingDone).apply();
+    }
+
     private static void persistDefault() {
         SharedPreferences prefs = prefs();
         if (prefs == null) return;
@@ -550,7 +560,7 @@ final class MangaSources {
             }
             Source chosen = primary();
             out.put("repos", repoRows).put("sources", sourceRows)
-                    .put("default", chosen == null ? "" : chosen.id);
+                    .put("default", chosen == null ? "" : chosen.id).put("onboarded", onboardingDone);
         } catch (JSONException impossible) {
             // Every field above is a primitive or an array; this cannot happen.
         }
@@ -780,6 +790,14 @@ final class MangaSources {
         if (!on) throw new BadRepoException("Turn that source on before making it the default.");
         defaultId = wanted;
         persistDefault();
+        return state();
+    }
+
+    /** Remember that the first-run setup popup is done, so it no longer shows. */
+    static synchronized JSONObject completeOnboarding() {
+        ensure(application);
+        onboardingDone = true;
+        persistOnboarding();
         return state();
     }
 
@@ -1529,6 +1547,7 @@ final class MangaSources {
     static synchronized void resetForTest() {
         repos.clear();
         defaultId = "";
+        onboardingDone = false;
         loaded = false;
         application = null;
         fetch = new HttpFetch();

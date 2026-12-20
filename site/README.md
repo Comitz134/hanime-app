@@ -133,6 +133,14 @@ the site uses the same SEKAI account as the desktop app and the phone app:
   an official Keiyoushi `.pb`/Android index is rejected with a note that a
   browser cannot run APK/JAR extensions. Enabled sources stay in this browser
   (`sekai:web:manga-sources:v1`).
+- First-run setup: the first visit after the default-source update opens a
+  one-time popup (`public/js/manga-onboarding.js`, opened by `app.js` boot on
+  any route). Step 1 has a search bar for the Keiyoushi web-port sources and
+  turns sources on or off; step 2 lists the enabled sources plus MangaFire to
+  pick the default. Finish saves `sekai:web:manga-default:v1`; the popup is
+  marked seen in `sekai:web:manga-onboarding:v1` as soon as it opens, so it
+  shows once per browser. **Not now**, Escape, a backdrop click or Finish close
+  it.
 - Account, profiles and sync as described above.
 
 ## What the website cannot do

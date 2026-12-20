@@ -24,6 +24,9 @@ import kotlinx.serialization.json.contentOrNull
  * has to do.
  */
 
+/** Keiyoushi's extension repository, seeded on every phone. */
+internal const val KEIYOUSHI_REPO_URL = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb"
+
 private val sourcesJson = Json {
     ignoreUnknownKeys = true
     coerceInputValues = true
@@ -69,6 +72,8 @@ private data class MangaSourcesResponse(
     val sources: List<MangaSourceInfo> = emptyList(),
     /** The source id Home and browsing use; empty when no source is on. */
     val default: String = "",
+    /** False until the first-run manga setup popup is finished or dismissed. */
+    val onboarded: Boolean = true,
 )
 
 /** One catalogue inside a Mihon extension package. */
@@ -125,6 +130,8 @@ internal data class MangaSourcesState(
     val sources: List<MangaSourceInfo> = emptyList(),
     /** The source id Home and browsing use; empty when no source is on. */
     val default: String = "",
+    /** False until the first-run manga setup popup is finished or dismissed. */
+    val onboarded: Boolean = true,
     /** A repository URL that is being added, refreshed or removed, or "add". */
     val busy: String? = null,
     val error: String? = null,
@@ -161,6 +168,7 @@ internal object MangaSourcesApi {
                 repos = answer.repos,
                 sources = answer.sources,
                 default = answer.default,
+                onboarded = answer.onboarded,
             )
         } catch (e: Exception) {
             state = state.copy(loading = false, error = messageOf(e))
@@ -196,6 +204,11 @@ internal object MangaSourcesApi {
             parameter("id", id)
             parameter("on", if (enabled) 1 else 0)
         }
+    }
+
+    /** Remember that the first-run setup popup is done, so it no longer shows. */
+    suspend fun completeOnboarding(): String? = write("onboarding") {
+        http.get("$MANGA_SERVER/manga/sources/onboarding.json")
     }
 
     /** Pick the catalogue Home and browsing use; search still asks every enabled source. */
@@ -269,6 +282,7 @@ internal object MangaSourcesApi {
                 repos = answer.repos,
                 sources = answer.sources,
                 default = answer.default,
+                onboarded = answer.onboarded,
             )
             null
         } catch (e: Exception) {

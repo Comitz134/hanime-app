@@ -13,6 +13,7 @@ import { renderAnime } from './anime.js';
 import { renderMovies } from './movies.js';
 import { renderManga } from './manga.js';
 import { renderLanding } from './landing.js';
+import { maybeShowMangaOnboarding } from './manga-onboarding.js';
 
 const ROUTES = [
   {
@@ -254,6 +255,7 @@ function boot() {
   });
   renderRoute();
   initAccountSync();
+  maybeShowMangaOnboarding();
 }
 
 boot();

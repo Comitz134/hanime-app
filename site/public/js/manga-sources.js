@@ -24,6 +24,7 @@ export const SEED_MANGA_REPO = {
 const REPOS_KEY = 'sekai:web:manga-repos:v1';
 const ENABLED_KEY = 'sekai:web:manga-sources:v1';
 const DEFAULT_KEY = 'sekai:web:manga-default:v1';
+const ONBOARDING_KEY = 'sekai:web:manga-onboarding:v1';
 const PREFS_PREFIX = 'sekai:web:manga-prefs:v1:';
 
 /** The sentinel id for MangaFire, the catalogue that needs no web source. */
@@ -343,6 +344,25 @@ export function setDefaultSource(id) {
   const value = String(id || '').trim();
   writeJson(DEFAULT_KEY, value && value !== MANGAFIRE_SOURCE_ID ? value : '');
   emitChange();
+}
+
+/** True until the first-run manga setup popup has been shown in this browser. */
+export function mangaOnboardingSeen() {
+  try {
+    return localStorage.getItem(ONBOARDING_KEY) === '1';
+  } catch (e) {
+    // Storage blocked: do not show the popup on every page load.
+    return true;
+  }
+}
+
+/** Mark the first-run manga setup popup as seen, so it shows only once. */
+export function markMangaOnboardingSeen() {
+  try {
+    localStorage.setItem(ONBOARDING_KEY, '1');
+  } catch (e) {
+    // Storage blocked: the popup ran once for this page load.
+  }
 }
 
 /**

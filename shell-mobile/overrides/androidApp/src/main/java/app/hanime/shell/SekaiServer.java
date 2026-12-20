@@ -635,6 +635,14 @@ final class SekaiServer {
                     }
                 }
 
+                case "/manga/sources/onboarding.json": {
+                    try {
+                        return Resp.json(200, MangaSources.completeOnboarding().toString());
+                    } catch (Exception failed) {
+                        return repoError("That setup could not be saved: " + mangaMessage(failed));
+                    }
+                }
+
                 case "/manga/reader.json": {
                     // The reader panel is one object the client owns: it asks for
                     // it when a chapter opens, and writes it back when the panel
