@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-20T00:13:43.450Z._
+_Auto-generated. Last updated 2026-12-20T01:15:41.115Z._
 
 - [account-carries-manga-shelf-and-mal](pages/account-carries-manga-shelf-and-mal.md) — category: ? | status: ? | The account's per-profile settings blob (v5) carries two fork fields: `manga_library`, the JSON that `MangaApi.library()` returns, and `mal_
 - [account-settings-push-is-three-args](pages/account-settings-push-is-three-args.md) — category: ? | status: ? | This app uses a Nuvio Supabase project whose `sync_push_profile_settings_blob` has exactly three parameters: `p_platform`, `p_profile_id`, `
@@ -21,7 +21,7 @@ _Auto-generated. Last updated 2026-12-20T00:13:43.450Z._
 - [manga-signer-one-answer-per-request](pages/manga-signer-one-answer-per-request.md) — category: ? | status: ? | Opening a manga sometimes answered `upstream http 403`, and tapping back in usually worked. The signer page parked every answer in one share
 - [mangafire-api-v2-encrypted](pages/mangafire-api-v2-encrypted.md) — category: concept | tags: [manga, mangafire, api, 404, signer] | Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted. The signing key belongs to the current site build: when the
 - [non-reader-ui-lag-fast-build](pages/non-reader-ui-lag-fast-build.md) — category: decision | tags: [phone, performance, compose, coil, navigation] | The app felt laggy outside the reader (Home, Library, Settings, Manga) while the reader was fine. Three things helped, in order of size:
-- [phone-release-is-two-publishes](pages/phone-release-is-two-publishes.md) — category: ? | status: ? | A phone release needs publish-apk.mjs and publish-github.mjs; only the GitHub upload is what an installed phone updates from.
+- [phone-release-is-two-publishes](pages/phone-release-is-two-publishes.md) — category: decision | tags: [release, phone, github] | A phone release needs publish-apk.mjs and publish-github.mjs; only the GitHub upload is what an installed phone updates from.
 - [phone-ships-no-addon-by-default](pages/phone-ships-no-addon-by-default.md) — category: ? | status: ? | A fresh install seeds the app's own loopback addon (http://127.0.0.1:8787/addon/manifest.json) into the first profile's addon list before th
 - [website-account-profiles-sync](pages/website-account-profiles-sync.md) — category: decision | tags: [website, account, sync, profiles, manga] | The public website (`site/public/`) signs in to the same SEKAI account as the desktop window and the phone app: one Supabase project (`https
 - [website-on-cloudflare-worker](pages/website-on-cloudflare-worker.md) — category: decision | tags: [website, cloudflare, sites, mangafire, anilist] | The public website (`site/public/`) has two faces: a nuvio.tv-style home page at `/` for the phone app, the desktop app and the website, and

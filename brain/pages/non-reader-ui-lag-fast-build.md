@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [phone, performance, compose, coil, navigation]
 created: "2026-12-20T00:13:43"
-updated: "2026-12-20T00:13:43"
+updated: "2026-12-20T01:15:40"
 ---
 
 <!-- compiled_truth -->
@@ -28,7 +28,7 @@ New override `shell-mobile/overrides/composeApp/src/androidMain/kotlin/com/nuvio
 - Home first scroll right after cold launch: 9.04%, 21 ms median (cold start warmup); the only Choreographer skip logs were three at launch, none during measured swipes.
 
 ## State
-- Overrides added: `GlassBarSurface.kt` and `NuvioApplication.kt` under `shell-mobile/overrides/composeApp/src/androidMain/...`; reader code untouched. Fast APK installed on the phone over the debug package with data kept. Source changes are uncommitted and not in a release; release package `app.hanime.shell` stays 2.0.12.
+- Overrides added: `GlassBarSurface.kt` and `NuvioApplication.kt` under `shell-mobile/overrides/composeApp/src/androidMain/...`; reader code untouched. Fast APK installed on the phone over the debug package with data kept. Shipped in phone 2.0.13 (213), signed with the same key as 2.0.12; source is in commit f1926c5. The release package `app.hanime.shell` is 2.0.13.
 
 
 ## Timeline
@@ -50,3 +50,9 @@ New override `shell-mobile/overrides/composeApp/src/androidMain/kotlin/com/nuvio
   summary: "static glass nav bar and no Coil crossfade; fast build installed on phone"
   source: session on 52070e9f
   affects: [non-reader-ui-lag-fast-build, phone-release-is-two-publishes]
+
+- time: 2026-12-20T01:15:40
+  kind: decision
+  summary: "Released the non-reader lag fixes in phone 2.0.13 (213)"
+  source: "publish-apk.mjs, publish-github.mjs, v2.0.13"
+  affects: [non-reader-ui-lag-fast-build]

@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [release, phone, github]
 created: "2026-10-21T02:06:28"
-updated: "2026-10-27T18:38:00"
+updated: "2026-12-20T01:15:41"
 updated: "2026-12-19T21:01:58"
 ---
 
@@ -117,3 +117,9 @@ is why `AGENTS.md` states the rule twice.
   summary: "2.0.12 (212) replaced the old shell release key with a new key (cert SHA-256 DC:18:59:...:31:6B); 2.0.11 and older can no longer install in place, so the notes tell users to sign in/sync, uninstall, install 2.0.12 clean, and sign in again. Published through both scripts from local 2.0.12 changes on top of commit 26919ec; both manifests agree on versionCode 212 and sha256 b8999afc864990529a52a45e4b6b6a2d4c556d513f545e7bec34d5a2b9cc2861, /releases/latest/download/version.json names 212, and the release is not a prerelease. Clean-installed on 52070e9f from Downloads (MIUI adb install prompt kept auto-cancelling) and loopback test passed: trending/search/title, 307 chapters, 98 pages, image 200 JPEG 152665 bytes, no 403."
   source: "publish-apk.mjs, publish-github.mjs, GitHub latest API, adb 52070e9f"
   affects: [phone-release-is-two-publishes, mangafire-api-v2-encrypted]
+
+- time: 2026-12-20T01:15:41
+  kind: note
+  summary: "2.0.13 (213) published through both scripts from commit f1926c5; signed with the same key as 2.0.12 (cert SHA-256 dc185916...:31:6B), universal APK sha256 2f3b31c02b600b567829738e576f42b808391c2245b29121ce992a069cd960e6, size 128172139. /releases/latest/download/version.json names 213, the release is not a prerelease, and tag v2.0.13 points at f1926c5. It carries the bounded manga reader with page/chapter refresh, the static glass nav bar, no poster crossfade, and the re-vendored MangaFire polyfill. No install on the phone was attempted."
+  source: "publish-apk.mjs, publish-github.mjs, GitHub API, git ls-remote"
+  affects: [phone-release-is-two-publishes, manga-reader-bounded-window-and-refresh, non-reader-ui-lag-fast-build, mangafire-api-v2-encrypted]

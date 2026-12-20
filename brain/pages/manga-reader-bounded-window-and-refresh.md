@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [manga, reader, memory, refresh, offline]
 created: "2026-12-19T21:49:20"
-updated: "2026-12-19T21:49:20"
+updated: "2026-12-20T01:15:40"
 ---
 
 <!-- compiled_truth -->
@@ -34,7 +34,7 @@ Reading about 200 chapters in one app run used to get slow and then crash: the c
 - New `MangaPageTest` (4 tests) covers cached page reuse, refresh bypass and replacement, failed refresh forgetting the old page, truncated/empty body rejection, and eviction of the oldest pages at the 24 MB cap.
 - `:androidApp:testFullDebugUnitTest` passes all 50 tests. `:composeApp:testAndroidHostTest` manga tests pass; 7 unrelated tests fail (RatingsVisibilityTest, DownloadSubtitlesTest x2, WatchProgressIdentityTest, AndroidDownloadLifecycleTest because Robolectric wants Java 21, RootTabHostTest x2) and are pre-existing on this tree.
 - Phone 52070e9f, debug `com.nuviodebug.com`: loopback `/manga/page` returned JPEG 200 (152,665 bytes) with `cache-control: no-store` both normal and `fresh=1&v=1`; the refresh sheet showed both options; refreshing page 1 and refreshing Ch. 83 closed the sheet and left Ch. 83 / 102 on screen with no crash.
-- Not checked: a full 200-chapter session on the phone. Source changes are uncommitted and not in a release.
+- Not checked: a full 200-chapter session on the phone. Shipped in phone 2.0.13 (213), signed with the same key as 2.0.12; source is in commit f1926c5.
 
 
 ## Timeline
@@ -56,3 +56,9 @@ Reading about 200 chapters in one app run used to get slow and then crash: the c
   summary: "bounded strip and server cache, whole-page validation, per-page retry, and a refresh sheet for one page or the chapter"
   source: "session on 52070e9f, debug build installed"
   affects: [manga-reader-bounded-window-and-refresh, manga-reader-panel-and-migration, manga-cdn-page-referer]
+
+- time: 2026-12-20T01:15:40
+  kind: decision
+  summary: "Released the bounded reader and refresh in phone 2.0.13 (213)"
+  source: "publish-apk.mjs, publish-github.mjs, v2.0.13"
+  affects: [manga-reader-bounded-window-and-refresh]
