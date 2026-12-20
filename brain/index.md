@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-20T03:11:36.152Z._
+_Auto-generated. Last updated 2026-12-20T03:40:26.281Z._
 
 - [account-carries-manga-shelf-and-mal](pages/account-carries-manga-shelf-and-mal.md) — category: ? | status: ? | The account's per-profile settings blob (v5) carries two fork fields: `manga_library`, the JSON that `MangaApi.library()` returns, and `mal_
 - [account-settings-push-is-three-args](pages/account-settings-push-is-three-args.md) — category: ? | status: ? | This app uses a Nuvio Supabase project whose `sync_push_profile_settings_blob` has exactly three parameters: `p_platform`, `p_profile_id`, `
@@ -8,6 +8,7 @@ _Auto-generated. Last updated 2026-12-20T03:11:36.152Z._
 - [desktop-releases-tagged-namespaced](pages/desktop-releases-tagged-namespaced.md) — category: ? | status: ? | Desktop builds ship as GitHub prereleases tagged desktop-v<version>, so the phone's manifest URL keeps resolving to phone releases.
 - [film-doors-seven-lazy-playback](pages/film-doors-seven-lazy-playback.md) — category: decision | tags: [films, cinehd, phone, website] | Films and series use cinehd's seven doors in cinehd's order: **Orion, Max, Vidpro (vixsrc), V2, Premium, 4K, Vidfast**.
 - [fork-carried-as-overrides](pages/fork-carried-as-overrides.md) — category: ? | status: ? | shell/ and shell-mobile/ are upstream Nuvio forks kept as overrides/ slices applied over .upstream/, so every edit belongs in overrides/ or
+- [lunarx-api-host-and-origin](pages/lunarx-api-host-and-origin.md) — category: concept | tags: [anime, lunarx, server, phone, website] | LunarX moved its anime site to **lunarx.lol** and its API to **api.lunarx.cz**.
 - [manga-cdn-page-referer](pages/manga-cdn-page-referer.md) — category: ? | status: ? | Reading a chapter from mangafire opened black: the page list arrived, but every image in it failed. The cause was how the image proxy decide
 - [manga-downloads-are-files](pages/manga-downloads-are-files.md) — category: ? | status: ? | The Manga tab can keep chapters on the phone. A saved chapter is a directory of page images under the app's own files (`filesDir/manga-offli
 - [manga-extension-repositories](pages/manga-extension-repositories.md) — category: ? | status: ? | The Manga tab's catalogues come from repositories, plural. Settings -> Content & discovery -> Manga sources lists them under one plus, and t

@@ -87,16 +87,15 @@ function memo(key, ttlMs, produce) {
 //
 // Two upstreams, one route family:
 //   AniList (graphql.anilist.co)  catalog, details, recommendations, seasons
-//   LunarX  (api.lunarx.to)       episode lists and embed players; it answers
-//                                 requests with no Origin, and refuses
-//                                 https://lunarx.to itself (measured
-//                                 2026-12-18: 400 "Origin is not allowed"),
-//                                 so the Origin header is left off
+//   LunarX  (api.lunarx.cz)       episode lists and embed players; it answers
+//                                 requests with no Origin, and refuses the old
+//                                 https://lunarx.to Origin with 400, so the
+//                                 Origin header is left off
 
 const ANILIST = 'https://graphql.anilist.co';
-const LUNARX = 'https://api.lunarx.to';
+const LUNARX = 'https://api.lunarx.cz';
 const LUNARX_HEADERS = {
-  Referer: 'https://lunarx.to/',
+  Referer: 'https://lunarx.lol/',
   'User-Agent': BROWSER_UA,
   Accept: 'application/json',
 };

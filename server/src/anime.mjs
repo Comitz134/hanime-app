@@ -5,15 +5,14 @@
 //   AniList (graphql.anilist.co)   catalog: search, trending, details,
 //                                  recommendations. Public API, CORS-open,
 //                                  no key.
-//   LunarX  (api.lunarx.to)        episode lists and the embed player URL for
+//   LunarX  (api.lunarx.cz)       episode lists and the embed player URL for
 //                                  a given anilist id + episode. It answers
-//                                  only requests whose Origin is absent or
-//                                  lunarx.to itself, so a browser can never
-//                                  call it directly — every request from this
-//                                  client passes through here, which spoofs
-//                                  the origin on the way out.
+//                                  requests with no Origin, and refuses the old
+//                                  https://lunarx.to Origin with 400, so every
+//                                  request from this client passes through
+//                                  here without an Origin header.
 //
-// The two are keyed by the same id: the id in a lunarx.to/anime/<id>/… URL is
+// The two are keyed by the same id: the id in a lunarx.lol/anime/<id>/… URL is
 // the AniList id, so one identifier carries both the metadata and the streams.
 //
 // Everything is cached in memory with a TTL: the catalog changes on the scale
@@ -25,14 +24,14 @@ import { mangleVia } from './hls.mjs';
 import { resolveSubtitles } from './providers.mjs';
 
 const ANILIST = 'https://graphql.anilist.co';
-const LUNARX = 'https://api.lunarx.to';
+const LUNARX = 'https://api.lunarx.cz';
 
-// lunarx.to refuses any request that carries another site's Origin (400), so
-// the proxy speaks as the site itself. The UA matches a normal browser
-// because the API sits behind the same bot rules as the site.
+// LunarX moved from lunarx.to to lunarx.lol; the new API host answers requests
+// with no Origin. The old https://lunarx.to Origin is refused with 400, so it
+// must not be sent (not even across the old host's redirect). The UA matches a
+// normal browser because the API sits behind the same bot rules as the site.
 const LUNARX_HEADERS = {
-  Origin: 'https://lunarx.to',
-  Referer: 'https://lunarx.to/',
+  Referer: 'https://lunarx.lol/',
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
     + ' (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   Accept: 'application/json',

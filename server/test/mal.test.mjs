@@ -254,7 +254,7 @@ async function call(path) {
 test('a MAL library row opens as the title it names', async () => {
   stubFetch([
     ['graphql.anilist.co', () => jsonResponse(200, { data: { Media: anilistCard } })],
-    ['api.lunarx.to/api/animes/v2/episodes', () => jsonResponse(200, { data: [] })],
+    ['api.lunarx.cz/api/animes/v2/episodes', () => jsonResponse(200, { data: [] })],
   ]);
 
   // The shape the desktop app's tracker asks with: `mal:21`, no `ha:` prefix.
@@ -273,7 +273,7 @@ test('a MAL library row opens as the title it names', async () => {
 test('a MAL row plays its episode through the anime area', async () => {
   stubFetch([
     ['graphql.anilist.co', () => jsonResponse(200, { data: { Media: anilistCard } })],
-    ['api.lunarx.to/api/3rdprovider', () => jsonResponse(200, lunarxPlayer)],
+    ['api.lunarx.cz/api/3rdprovider', () => jsonResponse(200, lunarxPlayer)],
   ]);
 
   const res = await call('/addon/stream/series/mal%3A20%3A1%3A5.json');

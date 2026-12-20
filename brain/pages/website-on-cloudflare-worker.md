@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [website, cloudflare, sites, mangafire, anilist]
 created: "2026-12-18T04:20:08"
-updated: "2026-12-20T03:11:36"
+updated: "2026-12-20T03:40:26"
 ---
 
 <!-- compiled_truth -->
@@ -131,3 +131,9 @@ MangaFire's image CDN (mfcdn) answers only requests with `Referer: https://manga
   summary: "Website manga pages now load through enabled Keiyoushi web sources (Tsuyoushi bundles run in the browser; Worker /api/manga/proxy, /file, /img; covers and pages; per-source search shelves); MangaFire reader keeps its mangafire.to button and adds other-source links"
   source: "site/public/js/manga-sources.js, manga.js, search.js, settings.js, ui.js, site/worker.js; preview verification 2026-12-20"
   affects: [website-on-cloudflare-worker, website-manga-sources, manga-extension-repositories]
+
+- time: 2026-12-20T03:40:26
+  kind: evidence
+  summary: "LunarX API moved to api.lunarx.cz and refuses the old lunarx.to Origin; Worker header stays Origin-free and Referer now lunarx.lol (see [[lunarx-api-host-and-origin]])."
+  source: 2026-12-20 LunarX update fix
+  affects: [website-on-cloudflare-worker]

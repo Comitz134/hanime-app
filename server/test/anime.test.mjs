@@ -1,9 +1,9 @@
 // The normal-anime route family, with both upstreams stubbed: AniList for the
 // catalog, LunarX for episodes and the player. Nothing here touches the
 // network, and one assertion guards the detail that makes the proxy
-// necessary at all — LunarX answers400 to any request carrying another
-// site's Origin, so the request that leaves this server must speak as
-// lunarx.to.
+// necessary at all — LunarX answers 400 to the old lunarx.to Origin, so the
+// request that leaves this server must use the current API host and send no
+// Origin.
 
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -160,8 +160,8 @@ test('details carry the description text and the recommendations', async () => {
     'the watched title must never appear in its own recommendations');
 });
 
-test('episodes are proxied as lunarx.to, which is the whole point', async () => {
-  stubFetch([['api.lunarx.to/api/animes/v2/episodes', () => jsonResponse(200, JSON.parse(JSON.stringify(lunarxEpisodes)))]]);
+test('episodes use the current LunarX API host and send no Origin', async () => {
+  stubFetch([['api.lunarx.cz/api/animes/v2/episodes', () => jsonResponse(200, JSON.parse(JSON.stringify(lunarxEpisodes)))]]);
 
   const res = fakeRes();
   await handleAnime(new URL('http://x/api/anime/99002/episodes'), res, '/api/anime/99002/episodes');
@@ -169,23 +169,26 @@ test('episodes are proxied as lunarx.to, which is the whole point', async () => 
   assert.equal(res.json.data[0].title, 'First');
   assert.equal(res.json.data[0].length, 24);
 
+  assert.equal(fetchLog[0].url, 'https://api.lunarx.cz/api/animes/v2/episodes?id=99002');
   const sent = fetchLog[0].opts.headers ?? {};
-  assert.equal(sent.Origin, 'https://lunarx.to',
-    'a foreign Origin is answered with 400 — the proxy must speak as lunarx');
+  assert.equal(sent.Origin, undefined,
+    'the old lunarx.to Origin is answered with 400 — no Origin may be sent');
+  assert.equal(sent.Referer, 'https://lunarx.lol/');
 });
 
 test('the player route answers the embed url the site itself would use', async () => {
-  stubFetch([['api.lunarx.to/api/3rdprovider', () => jsonResponse(200, lunarxPlayer)]]);
+  stubFetch([['api.lunarx.cz/api/3rdprovider', () => jsonResponse(200, lunarxPlayer)]]);
 
   const res = fakeRes();
   await handleAnime(new URL('http://x/api/anime/99003/player?ep=1'), res, '/api/anime/99003/player');
   assert.equal(res.status, 200);
   assert.equal(res.json.sources[0].url, 'https://embed.example/e/abc?v=2');
-  assert.match(fetchLog[0].url, /anilist=99003&episode=1/);
+  assert.match(fetchLog[0].url, /^https:\/\/api\.lunarx\.cz\/api\/3rdprovider\?anilist=99003&episode=1/);
+  assert.equal((fetchLog[0].opts.headers ?? {}).Origin, undefined);
 });
 
 test('an episode with no player is a404, not an empty page', async () => {
-  stubFetch([['api.lunarx.to/api/3rdprovider', () => jsonResponse(200, { data: [] })]]);
+  stubFetch([['api.lunarx.cz/api/3rdprovider', () => jsonResponse(200, { data: [] })]]);
 
   const res = fakeRes();
   await handleAnime(new URL('http://x/api/anime/99004/player?ep=3'), res, '/api/anime/99004/player');

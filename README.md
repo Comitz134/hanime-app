@@ -479,22 +479,23 @@ and returns `configured: false`-free results with no account at all.
 The catalogue carries two libraries behind one menu:
 
 - **Anime** (normal) — search and browse through AniList, episode lists and
-  the embed player through lunarx.to, both fetched by the server under
-  `/api/anime/*`:
+  the embed player through LunarX (`api.lunarx.cz`, the site at lunarx.lol),
+  both fetched by the server under `/api/anime/*`:
 
   | Route | Answers with |
   |---|---|
   | `/api/anime/search?q=&page=` | AniList search, or trending when `q` is empty |
   | `/api/anime/:id` | one title: description, genres, recommendations |
-  | `/api/anime/:id/episodes` | the season's episodes, via lunarx.to |
-  | `/api/anime/:id/player?ep=` | the embed URL lunarx.to itself would play |
+  | `/api/anime/:id/episodes` | the season's episodes, via LunarX |
+  | `/api/anime/:id/player?ep=` | the embed URL LunarX itself would play |
 
   The two upstreams share one key: the `:id` is the AniList id, which is also
-  what lunarx.to names its anime. LunarX answers `400` to any request carrying
-  another site's Origin, so a browser can never call it directly — every call
-  goes through this server, which speaks as `lunarx.to` on the way out and
-  caches answers (episodes and player links included) in memory. Playback is
-  the same embed LunarX plays by default, so what works there works here.
+  what lunarx.lol names its anime. LunarX's old host (`api.lunarx.to`) now
+  redirects to `api.lunarx.cz`, and the new host answers `400` to requests
+  carrying the old `https://lunarx.to` Origin. Every call goes through this
+  server, which sends no Origin header and caches answers (episodes and player
+  links included) in memory. Playback is the same embed LunarX plays by
+  default, so what works there works here.
 
   Playback is where this server stops being a proxy. LunarX hands over an
   embed *page*, not a stream, so `GET /play/anime/:id?ep=` opens it here and
@@ -518,7 +519,7 @@ below.
 
 The phone app answers `/api/anime/*` from Java (`Anime.java`) with the same
 routes and response shapes as the Node server — AniList for the catalog,
-LunarX for episodes and the player, same TTL cache, same origin spoofing — so
+LunarX for episodes and the player, same TTL cache, same headers — so
 the Anime view loads a shelf in the APK with no server running anywhere. The
 JVM tests (`AnimeTest` in `shell-mobile/`) stub both upstreams and pin the same
 contract the Node suite pins.

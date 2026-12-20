@@ -23,14 +23,14 @@ import java.util.Map;
  *
  *   AniList (graphql.anilist.co)   catalog: search, trending, details,
  *                                  recommendations. Public API, no key.
- *   LunarX  (api.lunarx.to)        episode lists and the embed player URL for
+ *   LunarX  (api.lunarx.cz)       episode lists and the embed player URL for
  *                                  a given anilist id + episode. It answers
- *                                  only requests whose Origin is absent or
- *                                  lunarx.to itself, so every request passes
- *                                  through here, which spoofs the origin on
- *                                  the way out.
+ *                                  requests with no Origin, and refuses the old
+ *                                  https://lunarx.to Origin with 400, so every
+ *                                  request passes through here without an
+ *                                  Origin header.
  *
- * The two are keyed by the same id: the id in a lunarx.to/anime/&lt;id&gt;/…
+ * The two are keyed by the same id: the id in a lunarx.lol/anime/&lt;id&gt;/…
  * URL is the AniList id, so one identifier carries both the metadata and the
  * streams.
  *
@@ -45,19 +45,19 @@ final class Anime {
     private Anime() {}
 
     private static final String ANILIST = "https://graphql.anilist.co";
-    private static final String LUNARX = "https://api.lunarx.to";
+    private static final String LUNARX = "https://api.lunarx.cz";
 
     /**
-     * lunarx.to refuses any request that carries another site's Origin (400),
-     * so the proxy speaks as the site itself. The UA matches a normal browser
-     * because the API sits behind the same bot rules as the site.
+     * LunarX moved from lunarx.to to lunarx.lol; the new API host answers
+     * requests with no Origin. The old https://lunarx.to Origin is refused
+     * with 400, so it must not be sent. The UA matches a normal browser because
+     * the API sits behind the same bot rules as the site.
      */
     private static final Map<String, String> LUNARX_HEADERS = lunarxHeaders();
 
     private static Map<String, String> lunarxHeaders() {
         Map<String, String> h = new HashMap<>();
-        h.put("Origin", "https://lunarx.to");
-        h.put("Referer", "https://lunarx.to/");
+        h.put("Referer", "https://lunarx.lol/");
         h.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
                 + " AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         h.put("Accept", "application/json");

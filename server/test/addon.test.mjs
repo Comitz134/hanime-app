@@ -363,7 +363,7 @@ test('an unknown shelf answers empty rather than an error', async () => {
 test('an anime meta carries its description and one episode per row', async () => {
   stubFetch([
     ['graphql.anilist.co', () => jsonResponse(200, anilistDetails)],
-    ['api.lunarx.to/api/animes/v2/episodes', () => jsonResponse(200, lunarxEpisodes)],
+    ['api.lunarx.cz/api/animes/v2/episodes', () => jsonResponse(200, lunarxEpisodes)],
   ]);
 
   const res = await call('/addon/meta/series/ha%3Aan%3A99001.json');
@@ -382,7 +382,7 @@ test('an episode list that fails leaves the page, not the request, empty', async
   // and a cached answer is not a failing upstream.
   stubFetch([
     ['graphql.anilist.co', () => jsonResponse(200, anilistDetails)],
-    ['api.lunarx.to/api/animes/v2/episodes', () => jsonResponse(500, {})],
+    ['api.lunarx.cz/api/animes/v2/episodes', () => jsonResponse(500, {})],
   ]);
 
   const res = await call('/addon/meta/series/ha%3Aan%3A99002.json');
@@ -449,7 +449,7 @@ test('the 18+ shelf resolves to HLS a player can open', async () => {
 });
 
 test('an anime episode leads with the stream this server can open itself', async () => {
-  stubFetch([['api.lunarx.to/api/3rdprovider', () => jsonResponse(200, lunarxPlayer)]]);
+  stubFetch([['api.lunarx.cz/api/3rdprovider', () => jsonResponse(200, lunarxPlayer)]]);
 
   const res = await call('/addon/stream/series/ha%3Aan%3A99001%3A1%3A3.json');
   assert.equal(res.status, 200);
@@ -471,7 +471,7 @@ test('an anime episode leads with the stream this server can open itself', async
 });
 
 test('a second resolvable server keeps its own in-app entry', async () => {
-  stubFetch([['api.lunarx.to/api/3rdprovider', () => jsonResponse(200, {
+  stubFetch([['api.lunarx.cz/api/3rdprovider', () => jsonResponse(200, {
     data: [
       { server: 'sv-2', player_url: 'https://flixcloud.cc/e/aaa?v=2' },
       { server: 'sv-3', player_url: 'https://flixcloud.cc/e/bbb?v=2' },
@@ -499,7 +499,7 @@ test('a second resolvable server keeps its own in-app entry', async () => {
 });
 
 test('a resolvable server leads even when it is not the first one named', async () => {
-  stubFetch([['api.lunarx.to/api/3rdprovider', () => jsonResponse(200, {
+  stubFetch([['api.lunarx.cz/api/3rdprovider', () => jsonResponse(200, {
     data: [
       { server: 'sv-9', player_url: 'https://other-provider.example/e/xyz?v=2' },
       { server: 'sv-2', player_url: 'https://flixcloud.cc/e/ccc?v=2' },
@@ -523,7 +523,7 @@ test('a resolvable server leads even when it is not the first one named', async 
 });
 
 test('a provider this server cannot open is an empty list, not a browser hand-off', async () => {
-  stubFetch([['api.lunarx.to/api/3rdprovider', () => jsonResponse(200, {
+  stubFetch([['api.lunarx.cz/api/3rdprovider', () => jsonResponse(200, {
     data: [{ server: 'sv-9', player_url: 'https://other-provider.example/e/xyz?v=2' }],
   })]]);
 
@@ -542,7 +542,7 @@ test('a provider this server cannot open is an empty list, not a browser hand-of
 
 test('an anime episode offers the subtitles its embed names', async () => {
   stubFetch([
-    ['api.lunarx.to/api/3rdprovider', () => jsonResponse(200, lunarxPlayer)],
+    ['api.lunarx.cz/api/3rdprovider', () => jsonResponse(200, lunarxPlayer)],
     ['flixcloud.cc/e/', () => htmlResponse(200, flixPage())],
     ['/api/m3u8/', () => jsonResponse(200, flix.api)],
   ]);
@@ -574,7 +574,7 @@ test('an anime episode offers the subtitles its embed names', async () => {
 });
 
 test('an episode with nothing to offer answers an empty list, not an error', async () => {
-  stubFetch([['api.lunarx.to/api/3rdprovider', () => jsonResponse(200, {
+  stubFetch([['api.lunarx.cz/api/3rdprovider', () => jsonResponse(200, {
     data: [{ server: 'sv-9', player_url: 'https://other-provider.example/e/xyz?v=2' }],
   })]]);
 
@@ -693,7 +693,7 @@ test('a film whose doors all failed to answer offers nothing that leaves the app
 });
 
 test('a stream request for a title the door cannot resolve answers empty', async () => {
-  stubFetch([['api.lunarx.to/api/3rdprovider', () => jsonResponse(200, { data: [] })]]);
+  stubFetch([['api.lunarx.cz/api/3rdprovider', () => jsonResponse(200, { data: [] })]]);
   const res = await call('/addon/stream/series/ha%3Aan%3A99001%3A1%3A1.json');
   assert.equal(res.status, 200);
   assert.deepEqual(res.json.streams, []);
