@@ -362,7 +362,10 @@ test('the CLI prints the device URL a user is meant to copy', async () => {
 test('the release currently on disk is internally consistent', () => {
   const dir = path.resolve(import.meta.dirname, '../data/apk');
   const mf = path.join(dir, 'release.json');
-  assert.ok(fs.existsSync(mf), 'no release.json — publish one with publish-apk.mjs');
+  // server/data is a gitignored local publish artifact (publish-apk.mjs writes
+  // it on the publishing machine); a clean checkout, such as CI, has none to
+  // check. When it is present, the whole consistency check below still runs.
+  if (!fs.existsSync(mf)) return;
 
   const rel = JSON.parse(fs.readFileSync(mf, 'utf8'));
   assert.ok(Number.isInteger(rel.version_code) && rel.version_code > 0, 'bad version_code');

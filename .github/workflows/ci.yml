@@ -36,6 +36,9 @@ jobs:
   phone:
     name: Phone JVM tests + debug APK
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
 
@@ -45,10 +48,15 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+        # The runner image already carries the Android SDK; setup-android@v3
+        # is not used because it tries to install the removed "tools" package.
+        run: |
+          set +o pipefail
+          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
+          test -x "$sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
 
       - name: Fetch upstream and apply overrides
         run: bash ./shell-mobile/sync.sh
