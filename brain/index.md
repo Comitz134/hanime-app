@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-19T20:02:14.780Z._
+_Auto-generated. Last updated 2026-12-20T00:13:43.450Z._
 
 - [account-carries-manga-shelf-and-mal](pages/account-carries-manga-shelf-and-mal.md) — category: ? | status: ? | The account's per-profile settings blob (v5) carries two fork fields: `manga_library`, the JSON that `MangaApi.library()` returns, and `mal_
 - [account-settings-push-is-three-args](pages/account-settings-push-is-three-args.md) — category: ? | status: ? | This app uses a Nuvio Supabase project whose `sync_push_profile_settings_blob` has exactly three parameters: `p_platform`, `p_profile_id`, `
@@ -15,10 +15,12 @@ _Auto-generated. Last updated 2026-12-19T20:02:14.780Z._
 - [manga-length-is-last-chapter-number](pages/manga-length-is-last-chapter-number.md) — category: ? | status: ? | The length of a manga, everywhere the app states one, is the highest **whole** chapter number: the integer part of the largest number in the
 - [manga-progress-from-position](pages/manga-progress-from-position.md) — category: ? | status: ? | The reader stores which chapter numbers it has actually opened, per title, and the
 - [manga-read-record](pages/manga-read-record.md) — category: ? | status: ? | The reader stores which chapter numbers it has actually opened, per title, and the
+- [manga-reader-bounded-window-and-refresh](pages/manga-reader-bounded-window-and-refresh.md) — category: decision | tags: [manga, reader, memory, refresh, offline] | Reading about 200 chapters in one app run used to get slow and then crash: the continuous strip kept every chapter row, a full-chapter Coil
 - [manga-reader-panel-and-migration](pages/manga-reader-panel-and-migration.md) — category: ? | status: ? | Four changes in `shell-mobile/overrides`: the title page's fourth tile is Migrate instead of a WebView onto the site, the reader's settings
 - [manga-search-sections](pages/manga-search-sections.md) — category: ? | status: ? | A keyword search asks every enabled source and the server answers one interleaved list, each card tagged with `source`, `sourceName` and (ne
 - [manga-signer-one-answer-per-request](pages/manga-signer-one-answer-per-request.md) — category: ? | status: ? | Opening a manga sometimes answered `upstream http 403`, and tapping back in usually worked. The signer page parked every answer in one share
-- [mangafire-api-v2-encrypted](pages/mangafire-api-v2-encrypted.md) — category: concept | tags: [manga, mangafire, api, 404, signer] | Mangafire rebuilt its site (build `mf24`, `window.__build` `347f021e2eef009ed2da4db6978a5fdf`) around `/api/v2`, and every old `/api/.
+- [mangafire-api-v2-encrypted](pages/mangafire-api-v2-encrypted.md) — category: concept | tags: [manga, mangafire, api, 404, signer] | Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted. The signing key belongs to the current site build: when the
+- [non-reader-ui-lag-fast-build](pages/non-reader-ui-lag-fast-build.md) — category: decision | tags: [phone, performance, compose, coil, navigation] | The app felt laggy outside the reader (Home, Library, Settings, Manga) while the reader was fine. Three things helped, in order of size:
 - [phone-release-is-two-publishes](pages/phone-release-is-two-publishes.md) — category: ? | status: ? | A phone release needs publish-apk.mjs and publish-github.mjs; only the GitHub upload is what an installed phone updates from.
 - [phone-ships-no-addon-by-default](pages/phone-ships-no-addon-by-default.md) — category: ? | status: ? | A fresh install seeds the app's own loopback addon (http://127.0.0.1:8787/addon/manifest.json) into the first profile's addon list before th
 - [website-account-profiles-sync](pages/website-account-profiles-sync.md) — category: decision | tags: [website, account, sync, profiles, manga] | The public website (`site/public/`) signs in to the same SEKAI account as the desktop window and the phone app: one Supabase project (`https

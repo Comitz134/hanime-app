@@ -796,16 +796,21 @@ internal object MangaApi {
         readRevision++
     }
 
-    /** One chapter's pages, already pointing at the app's own image route. */
-    suspend fun pages(chapterId: String): List<MangaPage> {
-        pagesCache[chapterId]?.let { return it }
+    /**
+     * One chapter's pages, already pointing at the app's own image route.
+     *
+     * [force] skips the remembered page list, which is what the reader's
+     * "Refresh chapter" asks for after a catalogue re-issued a chapter's pages.
+     */
+    suspend fun pages(chapterId: String, force: Boolean = false): List<MangaPage> {
+        if (!force) pagesCache[chapterId]?.let { return it }
         return pagesLock.withLock {
-            pagesCache[chapterId]?.let { return@withLock it }
+            if (!force) pagesCache[chapterId]?.let { return@withLock it }
             val json = body("/manga/pages.json") {
                 parameter("chapter", chapterId)
             }
             val pages = mangaJson.decodeFromString<PagesResponse>(json).pages
-            if (pagesCache.size >= PAGES_KEPT) {
+            if (pagesCache.size >= PAGES_KEPT && !pagesCache.containsKey(chapterId)) {
                 pagesCache.remove(pagesCache.keys.first())
             }
             pagesCache[chapterId] = pages

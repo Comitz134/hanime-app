@@ -17,6 +17,8 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -744,8 +746,15 @@ final class Manga {
 
     // ---------------------------------------------------------- reader pages
 
-    private static final Map<String, Page> PAGES = new HashMap<>();
-    private static final long PAGE_CACHE_BYTES = 96L * 1024 * 1024;
+    //
+    // A bounded LRU rather than a growing map: a reader in one sitting crosses
+    // hundreds of chapters, and the old 96 MB map kept the first pages it ever
+    // fetched until the process died. Twenty-four megabytes holds the pages on
+    // screen and a few chapters around them, and the eldest are dropped when a
+    // new page arrives. Access order is what makes "eldest" the least recently
+    // viewed page rather than the first one ever cached.
+    private static final Map<String, Page> PAGES = new LinkedHashMap<>(32, 0.75f, true);
+    private static final long PAGE_CACHE_BYTES = 24L * 1024 * 1024;
     private static long pageBytes;
 
     static final class Page {
@@ -760,7 +769,12 @@ final class Manga {
 
     /** One page's bytes, with the referer their CDN insists on. */
     static Page image(String target) {
-        return fetch(target, true);
+        return image(target, false);
+    }
+
+    /** One page's bytes, bypassing the page cache when [refresh] is true. */
+    static Page image(String target, boolean refresh) {
+        return fetch(target, true, refresh);
     }
 
     /**
@@ -773,8 +787,12 @@ final class Manga {
      * read on a long series.
      */
     static Page fetch(String target, boolean keep) {
+        return fetch(target, keep, false);
+    }
+
+    private static Page fetch(String target, boolean keep, boolean refresh) {
         Page hit;
-        if (keep) {
+        if (keep && !refresh) {
             synchronized (PAGES) {
                 hit = PAGES.get(target);
             }
@@ -798,7 +816,10 @@ final class Manga {
             response = retried;
         }
 
-        if (response.code != 200 || response.body == null) {
+        if (response.code != 200 || response.body == null || response.body.length == 0) {
+            // A refresh that fails must not leave the old page behind as a
+            // cache hit: the next normal open would show it again.
+            if (keep && refresh) forgetPage(target);
             Log.w(TAG, "page failed: " + target + " HTTP " + response.code);
             return null;
         }
@@ -806,15 +827,32 @@ final class Manga {
         byte[] body = response.body;
         Page page = new Page(
                 body, response.type == null || response.type.isEmpty() ? "image/jpeg" : response.type);
-        if (keep) {
-            synchronized (PAGES) {
-                if (pageBytes + body.length <= PAGE_CACHE_BYTES) {
-                    PAGES.put(target, page);
-                    pageBytes += body.length;
-                }
+        if (keep) rememberPage(target, page);
+        return page;
+    }
+
+    /** Put one page in the LRU, dropping the least recently read until it fits. */
+    private static void rememberPage(String target, Page page) {
+        synchronized (PAGES) {
+            Page previous = PAGES.remove(target);
+            if (previous != null) pageBytes -= previous.body.length;
+            if (page.body.length > PAGE_CACHE_BYTES) return;
+            PAGES.put(target, page);
+            pageBytes += page.body.length;
+            Iterator<Map.Entry<String, Page>> eldest = PAGES.entrySet().iterator();
+            while (pageBytes > PAGE_CACHE_BYTES && eldest.hasNext()) {
+                Map.Entry<String, Page> entry = eldest.next();
+                pageBytes -= entry.getValue().body.length;
+                eldest.remove();
             }
         }
-        return page;
+    }
+
+    private static void forgetPage(String target) {
+        synchronized (PAGES) {
+            Page previous = PAGES.remove(target);
+            if (previous != null) pageBytes -= previous.body.length;
+        }
     }
 
     /** One page host's answer, usable or not. */
@@ -843,8 +881,16 @@ final class Manga {
                 int code = conn.getResponseCode();
                 if (code != 200) return new PageResponse(null, null, code);
                 String type = conn.getContentType();
+                long expected = expectedLength(conn.getContentLengthLong(),
+                        conn.getHeaderField("Content-Encoding"));
                 try (InputStream in = conn.getInputStream()) {
-                    return new PageResponse(readBytes(in), type, code);
+                    byte[] body = readBytes(in);
+                    if (!complete(body, expected)) {
+                        Log.w(TAG, "page truncated: " + target + " got " + body.length
+                                + (expected >= 0 ? " of " + expected : " bytes"));
+                        return new PageResponse(null, null, -1);
+                    }
+                    return new PageResponse(body, type, code);
                 }
             } finally {
                 conn.disconnect();
@@ -862,8 +908,15 @@ final class Manga {
                     if (!response.isSuccessful() || response.body() == null) {
                         return new PageResponse(null, null, response.code());
                     }
-                    return new PageResponse(
-                            response.body().bytes(), response.header("Content-Type"), response.code());
+                    long expected = expectedLength(response.body().contentLength(),
+                            response.header("Content-Encoding"));
+                    byte[] body = response.body().bytes();
+                    if (!complete(body, expected)) {
+                        Log.w(TAG, "page truncated: " + target + " got " + body.length
+                                + (expected >= 0 ? " of " + expected : " bytes"));
+                        return new PageResponse(null, null, -1);
+                    }
+                    return new PageResponse(body, response.header("Content-Type"), response.code());
                 }
             } catch (Exception failure) {
                 Log.w(TAG, "page failed: " + target, failure);
@@ -1355,5 +1408,28 @@ final class Manga {
         int n;
         while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
         return out.toByteArray();
+    }
+
+    /**
+     * Whether a page arrived whole. A short body under a bad connection used to
+     * be sent on as if it were a complete image, and cached; checking the
+     * Content-Length (when upstream sent one) keeps a clipped page from being
+     * shown or remembered.
+     */
+    private static boolean complete(byte[] body, long expected) {
+        if (body == null || body.length == 0) return false;
+        return expected < 0 || body.length == expected;
+    }
+
+    /**
+     * The byte count to hold a decoded body to. A compressed response declares
+     * the compressed size, while the stream hands back the decoded bytes, so
+     * that header cannot be compared with the body length.
+     */
+    private static long expectedLength(long declared, String encoding) {
+        if (encoding == null || encoding.isEmpty() || "identity".equalsIgnoreCase(encoding)) {
+            return declared;
+        }
+        return -1;
     }
 }

@@ -788,7 +788,7 @@ final class SekaiServer {
                 }
 
                 case "/manga/page":
-                    return page(q.get("u"));
+                    return page(q.get("u"), number(q, "fresh") != 0);
             }
             return Resp.json(404, "{\"error\":\"not_found\",\"path\":" + quote(path) + "}");
         } catch (Exception e) {
@@ -830,14 +830,19 @@ final class SekaiServer {
     }
 
     /** One reader page, with the referer their CDN insists on. */
-    private static Resp page(String target) {
+    private static Resp page(String target, boolean refresh) {
         if (target == null || target.isEmpty()) return Resp.json(400, "{\"error\":\"missing_u\"}");
         if (!target.startsWith("https://") && !target.startsWith("http://")) {
             return Resp.json(400, "{\"error\":\"bad_url\"}");
         }
-        Manga.Page page = Manga.image(target);
+        Manga.Page page = refresh ? Manga.image(target, true) : Manga.image(target);
         if (page == null) return Resp.json(502, "{\"error\":\"upstream\"}");
-        return new Resp(200, page.contentType, page.body);
+        // The image loader keeps the decoded bitmap in memory; its HTTP disk
+        // cache has no reason to hold a second copy of a proxied page, and a
+        // stale one outliving a refresh is worse than none.
+        Resp response = new Resp(200, page.contentType, page.body);
+        response.cacheControl = "no-store";
+        return response;
     }
 
     private static String text(Map<String, String> query, String key) {
@@ -1846,6 +1851,8 @@ final class SekaiServer {
         final String contentType;
         final byte[] body;
         final Map<String, String> headers = new HashMap<>();
+        /** Overrides the default max-age for answers that must not be cached. */
+        String cacheControl;
 
         Resp(int status, String contentType, byte[] body) {
             this.status = status;
@@ -1870,7 +1877,8 @@ final class SekaiServer {
             head.append("HTTP/1.1 ").append(status).append(' ').append(reason()).append("\r\n");
             head.append("content-type: ").append(contentType).append("\r\n");
             head.append("content-length: ").append(body.length).append("\r\n");
-            head.append("cache-control: ").append(status == 200 ? "max-age=60" : "no-store").append("\r\n");
+            head.append("cache-control: ").append(cacheControl != null
+                    ? cacheControl : (status == 200 ? "max-age=60" : "no-store")).append("\r\n");
             // A Stremio client and a player both fetch from other origins, and
             // the player is a native one that does not care — but the addon
             // list's own web views do, and this costs nothing.

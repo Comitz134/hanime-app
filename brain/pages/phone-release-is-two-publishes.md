@@ -6,7 +6,9 @@ status: active
 tags: [release, phone, github]
 created: "2026-10-21T02:06:28"
 updated: "2026-10-27T18:38:00"
+updated: "2026-12-19T21:01:58"
 ---
+
 
 <!-- compiled_truth -->
 A phone release needs publish-apk.mjs and publish-github.mjs; only the GitHub upload is what an installed phone updates from.
@@ -38,10 +40,14 @@ is why `AGENTS.md` states the rule twice.
   must name the version code just built (2.0.2 / 202 was checked this way).
 - The release must not be a prerelease, or `/releases/latest` will not resolve to
   it.
-- The APK keeps the old shell's package id (`app.hanime.shell`) and is signed
-  with the release key from `android/keystore.properties` (gitignored, handed to
-  Gradle through the environment). A build signed with anything else is not an
-  upgrade, it is a reinstall.
+- The APK keeps the package id (`app.hanime.shell`). 2.0.12 rotated the signing
+  key: the key is `android/keystore/release.jks` (alias `shell`, RSA 4096,
+  cert SHA-256 `DC:18:59:16:CA:F1:13:AD:A1:6D:C3:63:70:EE:E7:9F:61:D2:59:A6:73:40:BA:05:D4:EC:2A:C6:37:61:31:6B`),
+  with its password in `android/keystore.properties`; both files are gitignored.
+  Because Android refuses an update signed by a different key, users on 2.0.11
+  or older must sign in to sync, uninstall the old app (this erases local
+  settings and downloads), install 2.0.12, and sign in again. After 2.0.12, the
+  same key must sign every update so later builds install in place.
 
 
 ## Timeline
@@ -99,3 +105,15 @@ is why `AGENTS.md` states the rule twice.
   summary: "2.0.9 (209) published through both scripts from fc7b138; both agreed on sha256 a6fa73b5, /releases/latest/download/version.json names 209 with size 128046943, the release is not a prerelease, and v2.0.9 carries the per-request signer fix and the seeded Keiyoushi repository. The build was installed on 52070e9f and the reader's back-and-forth loop was walked there: no 403. The universal APK is named androidApp-full-universal-release.apk now, not app-universal-release.apk as AGENTS.md still says."
   source: "publish-apk.mjs, publish-github.mjs, GitHub API, adb on 52070e9f"
   affects: [phone-release-is-two-publishes, manga-signer-one-answer-per-request, manga-extension-repositories]
+
+- time: 2026-12-19T21:01:57
+  kind: decision
+  summary: "2.0.12 rotated the release signing key, so the page now records the clean-install step for older users and the new key to keep for future updates"
+  source: "2.0.12 release session, adb 52070e9f, GitHub v2.0.12"
+  affects: [phone-release-is-two-publishes]
+
+- time: 2026-12-19T21:01:58
+  kind: reversal
+  summary: "2.0.12 (212) replaced the old shell release key with a new key (cert SHA-256 DC:18:59:...:31:6B); 2.0.11 and older can no longer install in place, so the notes tell users to sign in/sync, uninstall, install 2.0.12 clean, and sign in again. Published through both scripts from local 2.0.12 changes on top of commit 26919ec; both manifests agree on versionCode 212 and sha256 b8999afc864990529a52a45e4b6b6a2d4c556d513f545e7bec34d5a2b9cc2861, /releases/latest/download/version.json names 212, and the release is not a prerelease. Clean-installed on 52070e9f from Downloads (MIUI adb install prompt kept auto-cancelling) and loopback test passed: trending/search/title, 307 chapters, 98 pages, image 200 JPEG 152665 bytes, no 403."
+  source: "publish-apk.mjs, publish-github.mjs, GitHub latest API, adb 52070e9f"
+  affects: [phone-release-is-two-publishes, mangafire-api-v2-encrypted]

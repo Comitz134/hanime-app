@@ -115,6 +115,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
+import coil3.memory.MemoryCache
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.ui.Chip
@@ -2939,13 +2942,53 @@ private data class ReaderPage(
     val number: String,
     val pageIndex: Int,
     val chapterPages: Int,
+    /** Bumped by a manual refresh so the image loader asks for fresh bytes. */
+    val revision: Int = 0,
 )
+
+/**
+ * The URL the reader hands the image loader for this page.
+ *
+ * A refreshed page carries `fresh=1` for the app's proxy and a changing `v` so
+ * Coil treats it as a different image; the proxy ignores `v` and skips its page
+ * cache, and the old cached bitmap is not shown again.
+ */
+private fun ReaderPage.imageUrl(): String {
+    val raw = page.u
+    if (!raw.startsWith("http://") || revision <= 0) return raw
+    val separator = if (raw.contains('?')) '&' else '?'
+    return "$raw${separator}fresh=1&v=$revision"
+}
+
+/** The key this page's decoded bitmap is stored under in Coil's memory cache. */
+private fun ReaderPage.imageCacheKey(): String {
+    val raw = page.u
+    return if (raw.startsWith("http://") || raw.startsWith("https://")) {
+        imageUrl()
+    } else {
+        "$raw#r$revision"
+    }
+}
+
+/** Drop a set of page bitmaps from the image loader's memory cache. */
+private fun forgetReaderImages(loader: coil3.ImageLoader, pages: List<ReaderPage>) {
+    val cache = loader.memoryCache ?: return
+    for (page in pages) {
+        runCatching { cache.remove(MemoryCache.Key(page.imageCacheKey())) }
+    }
+}
 
 /** Pages before the end of the strip where the continuing chapter is fetched. */
 private const val SEAM_LEAD_PAGES = 3
 
+/** Pages of the current chapter kept in the image cache behind the reader. */
+private const val READER_PAGES_KEPT_BEHIND = 4
+
+/** How many chapters the strip keeps below the one being read. */
+private const val READER_CHAPTERS_KEPT_BEHIND = 1
+
 /** Which reader sheet is open; the chrome opens one at a time. */
-private enum class ReaderSheet { CHAPTERS, DISPLAY, HELP }
+private enum class ReaderSheet { CHAPTERS, DISPLAY, REFRESH, HELP }
 
 /** How the reader draws a chapter: one page a screen, two, or a strip. */
 internal enum class ReaderLayout { SINGLE, DOUBLE, STRIP }
@@ -3065,6 +3108,100 @@ internal object MangaReaderUi {
         internal set
 }
 
+/**
+ * One page image with its own loading and failed states.
+ *
+ * An image that failed used to collapse to nothing, so the next page moved up
+ * and the reader was left looking at a strip that seemed to skip a page; and
+ * on a slow connection there was no way to ask for that page again. The
+ * placeholder keeps the page's space, the retry button belongs to this page
+ * alone, and Coil's HTTP disk cache is off for reader pages because the app's
+ * proxy already owns the raw-page cache and a stale copy must not survive a
+ * refresh.
+ */
+@Composable
+private fun ReaderPageImage(
+    page: ReaderPage,
+    modifier: Modifier,
+    contentScale: ContentScale,
+    colorFilter: ColorFilter?,
+    onRetry: () -> Unit,
+    fillHeight: Boolean,
+) {
+    val context = LocalPlatformContext.current
+    val url = page.imageUrl()
+    val request = remember(url, page.revision) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .memoryCacheKey(page.imageCacheKey())
+            .diskCachePolicy(CachePolicy.DISABLED)
+            .build()
+    }
+    var loaded by remember(page.chapterId, page.pageIndex, page.revision) {
+        mutableStateOf(false)
+    }
+    var failed by remember(page.chapterId, page.pageIndex, page.revision) {
+        mutableStateOf(false)
+    }
+    val tokens = MaterialTheme.nuvio
+
+    Box(
+        modifier = modifier.then(
+            if (!fillHeight && !loaded) Modifier.aspectRatio(2f / 3f) else Modifier,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(
+            model = request,
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier),
+            contentScale = contentScale,
+            colorFilter = colorFilter,
+            onLoading = { failed = false },
+            onSuccess = {
+                loaded = true
+                failed = false
+            },
+            onError = {
+                loaded = false
+                failed = true
+            },
+        )
+        if (!loaded) {
+            if (failed) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Page ${page.pageIndex + 1} did not load.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.colors.textMuted,
+                        textAlign = TextAlign.Center,
+                    )
+                    OutlinedButton(
+                        onClick = onRetry,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Retry page")
+                    }
+                }
+            } else {
+                NuvioLoadingIndicator()
+            }
+        }
+    }
+}
+
 @Composable
 private fun MangaReaderScreen(
     route: MangaRoute.Reader,
@@ -3075,6 +3212,11 @@ private fun MangaReaderScreen(
     onChapter: (index: Int, startPage: Int) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    val platformContext = LocalPlatformContext.current
+    val imageLoader = remember(platformContext) { coil3.SingletonImageLoader.get(platformContext) }
+    val scope = rememberCoroutineScope()
+    var refreshingChapter by remember { mutableStateOf(false) }
+    var readerNotice by remember { mutableStateOf<String?>(null) }
     // The panel's answers are on the phone, not in this composition: the first
     // chapter of the run asks what was stored, once.
     LaunchedEffect(Unit) { MangaReaderPrefs.load() }
@@ -3110,7 +3252,8 @@ private fun MangaReaderScreen(
     // *not* re-seated when the seam is crossed — that is the whole point — so
     // the route's index is only where the strip starts.
     val strip = remember { mutableStateListOf<ReaderPage>() }
-    val loaded = remember { mutableStateListOf<Int>() }
+    val stripPages = strip.toList()
+    val loadedChapters = remember(stripPages) { stripPages.map { it.chapterIndex }.toSet() }
     val listState = rememberLazyListState()
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -3121,8 +3264,8 @@ private fun MangaReaderScreen(
     // the paged layouts. The seam, the saved position and the chapter label
     // still speak pages, so the grouping is a view of the strip rather than a
     // second model that would have to be kept in step with it.
-    val displayPages = remember(strip.size, spread) {
-        if (spread) strip.chunked(2) else strip.map { listOf(it) }
+    val displayPages = remember(stripPages, spread) {
+        if (spread) stripPages.chunked(2) else stripPages.map { listOf(it) }
     }
     // Changing the layout re-groups the same pages, and an index means a
     // different page afterwards: re-aim the list at the page that was under the
@@ -3150,18 +3293,25 @@ private fun MangaReaderScreen(
     // the shelf left off on.
     LaunchedEffect(route.index, route.chapters) {
         val chapter = route.chapters.getOrNull(route.index) ?: return@LaunchedEffect
+        // A chapter opened from the chrome is a fresh strip: release the old
+        // pages' decoded bitmaps instead of letting the image cache carry
+        // them through two hundred chapters.
+        forgetReaderImages(imageLoader, strip.toList())
         strip.clear()
-        loaded.clear()
         loading = true
         error = null
+        readerNotice = null
         try {
             val pages = MangaApi.pages(chapter.id)
-            strip.addAll(
-                pages.mapIndexed { index, page ->
-                    ReaderPage(page, route.index, chapter.id, chapter.number, index, pages.size)
-                },
-            )
-            loaded.add(route.index)
+            if (pages.isEmpty()) {
+                error = "This chapter has no pages."
+            } else {
+                strip.addAll(
+                    pages.mapIndexed { index, page ->
+                        ReaderPage(page, route.index, chapter.id, chapter.number, index, pages.size)
+                    },
+                )
+            }
         } catch (e: CancellationException) {
             // Backing out of a chapter cancels its load; that is not a failure.
             throw e
@@ -3175,8 +3325,8 @@ private fun MangaReaderScreen(
                 .coerceIn(0, maxOf(0, strip.lastIndex / pagesPerItem)),
         )
 
-        // The next chapter's pages are fetched now, so the seam is a scroll
-        // rather than a wait when it comes.
+        // The next chapter's page list is fetched now (addresses only, not the
+        // images), so the seam is a scroll rather than a wait when it comes.
         route.chapters.getOrNull(route.index - 1)?.let { next -> MangaApi.prefetch(next.id) }
     }
 
@@ -3190,7 +3340,7 @@ private fun MangaReaderScreen(
             .collect { lastVisible ->
                 if (!MangaReaderPrefs.continuous) return@collect
                 if (appending || strip.isEmpty()) return@collect
-                val seam = loaded.lastOrNull() ?: return@collect
+                val seam = strip.lastOrNull()?.chapterIndex ?: return@collect
                 val next = seam - 1
                 if (next < 0) return@collect
                 // Measured in items drawn, which in Double is two pages each.
@@ -3200,12 +3350,13 @@ private fun MangaReaderScreen(
                 appending = true
                 try {
                     val pages = MangaApi.pages(chapter.id)
-                    strip.addAll(
-                        pages.mapIndexed { index, page ->
-                            ReaderPage(page, next, chapter.id, chapter.number, index, pages.size)
-                        },
-                    )
-                    loaded.add(next)
+                    if (pages.isNotEmpty() && strip.lastOrNull()?.chapterIndex == seam) {
+                        strip.addAll(
+                            pages.mapIndexed { index, page ->
+                                ReaderPage(page, next, chapter.id, chapter.number, index, pages.size)
+                            },
+                        )
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -3218,28 +3369,113 @@ private fun MangaReaderScreen(
             }
     }
 
-    // Every page is asked for as soon as a chapter's list is known, not when
-    // the reader scrolls to it: a strip that fills in behind the finger reads
-    // as a strip that is not there, and on a slow connection it is the whole
-    // difference between reading and waiting. The queue is Coil's own, so these
-    // share its pool with the pages on screen rather than opening a second
-    // client. Done once per chapter, keyed so the effect re-running on a
-    // recomposition cannot enqueue the same forty requests twice.
-    val platformContext = LocalPlatformContext.current
-    var prefetchedChapter by remember { mutableStateOf<String?>(null) }
-    val stripTail = strip.lastOrNull()
-    LaunchedEffect(stripTail?.chapterId, strip.size) {
-        val id = stripTail?.chapterId ?: return@LaunchedEffect
-        if (prefetchedChapter == id) return@LaunchedEffect
-        prefetchedChapter = id
-        val loader = coil3.SingletonImageLoader.get(platformContext)
-        for (page in strip.filter { it.chapterId == id }) {
-            if (page.page.u.isBlank()) continue
-            loader.enqueue(
-                coil3.request.ImageRequest.Builder(platformContext)
-                    .data(page.page.u)
-                    .build(),
-            )
+    // Keep the strip bounded: the current chapter, the one loaded ahead of it,
+    // and one chapter behind. The old strip grew for the whole app run, so two
+    // hundred chapters meant thousands of retained rows and a slower list on
+    // every redraw. Dropping a chapter also releases its decoded bitmaps from
+    // Coil's memory cache; the server keeps its own bounded page cache.
+    LaunchedEffect(readingIndex, stripPages) {
+        if (stripPages.isEmpty()) return@LaunchedEffect
+        val oldestKept = readingIndex + READER_CHAPTERS_KEPT_BEHIND
+        val dropped = stripPages.filter { it.chapterIndex > oldestKept }
+        if (dropped.isEmpty()) return@LaunchedEffect
+        forgetReaderImages(imageLoader, dropped)
+        for (i in strip.lastIndex downTo 0) {
+            if (strip[i].chapterIndex > oldestKept) strip.removeAt(i)
+        }
+    }
+
+    // Pages the reader has passed do not need to keep their decoded bitmap.
+    // Keeping a few behind makes a short scroll back instant, while a forty
+    // page chapter no longer sits whole in the image cache.
+    val firstVisiblePage = stripPages.getOrNull(listState.firstVisibleItemIndex * pagesPerItem)
+    LaunchedEffect(firstVisiblePage?.chapterId, firstVisiblePage?.pageIndex, stripPages) {
+        val at = firstVisiblePage ?: return@LaunchedEffect
+        val behind = stripPages.filter {
+            it.chapterId == at.chapterId && it.pageIndex < at.pageIndex - READER_PAGES_KEPT_BEHIND
+        }
+        if (behind.isNotEmpty()) forgetReaderImages(imageLoader, behind)
+    }
+
+    // Refresh one page: bump its revision so Coil asks for a new URL, and the
+    // proxy skips its cached bytes for that page. The page shows its loading
+    // state until the fresh copy arrives.
+    val refreshPage: (ReaderPage) -> Unit = { target ->
+        scope.launch {
+            val at = strip.indexOfFirst {
+                it.chapterId == target.chapterId && it.pageIndex == target.pageIndex
+            }
+            if (at >= 0) {
+                val current = strip[at]
+                forgetReaderImages(imageLoader, listOf(current))
+                strip[at] = current.copy(revision = current.revision + 1)
+            }
+        }
+    }
+
+    // Refresh the whole chapter: ask for a fresh page list, then reload every
+    // page under a new revision. If the page list itself cannot be reached on
+    // a bad connection, retry the pages already listed instead of leaving the
+    // reader with nothing.
+    val refreshChapter: (Int) -> Unit = { targetIndex ->
+        scope.launch {
+            if (refreshingChapter) return@launch
+            val chapter = route.chapters.getOrNull(targetIndex) ?: return@launch
+            refreshingChapter = true
+            readerNotice = null
+            val existing = strip.filter { it.chapterIndex == targetIndex }
+            try {
+                val pages = MangaApi.pages(chapter.id, force = true)
+                if (strip.any { it.chapterIndex == targetIndex } || strip.isEmpty()) {
+                    forgetReaderImages(imageLoader, existing)
+                    val nextRevision = (existing.maxOfOrNull { it.revision } ?: 0) + 1
+                    val fresh = pages.mapIndexed { index, page ->
+                        ReaderPage(
+                            page = page,
+                            chapterIndex = targetIndex,
+                            chapterId = chapter.id,
+                            number = chapter.number,
+                            pageIndex = index,
+                            chapterPages = pages.size,
+                            revision = nextRevision,
+                        )
+                    }
+                    val first = strip.indexOfFirst { it.chapterIndex == targetIndex }
+                    if (first >= 0) {
+                        for (i in strip.lastIndex downTo 0) {
+                            if (strip[i].chapterIndex == targetIndex) strip.removeAt(i)
+                        }
+                        strip.addAll(first.coerceAtMost(strip.size), fresh)
+                    } else if (strip.isEmpty()) {
+                        strip.addAll(fresh)
+                    }
+                    if (fresh.isEmpty()) {
+                        error = "This chapter has no pages."
+                    } else {
+                        error = null
+                        loading = false
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (existing.isNotEmpty()) {
+                    val nextRevision = (existing.maxOfOrNull { it.revision } ?: 0) + 1
+                    for (i in strip.indices) {
+                        if (strip[i].chapterIndex == targetIndex) {
+                            val old = strip[i]
+                            forgetReaderImages(imageLoader, listOf(old))
+                            strip[i] = old.copy(revision = nextRevision)
+                        }
+                    }
+                    readerNotice = "Could not get a new page list. Retrying the listed pages."
+                } else {
+                    error = e.message ?: "The pages did not come back."
+                    loading = false
+                }
+            } finally {
+                refreshingChapter = false
+            }
         }
     }
 
@@ -3348,20 +3584,26 @@ private fun MangaReaderScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         pages.forEach { page ->
-                            AsyncImage(
-                                model = page.page.u,
-                                contentDescription = null,
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .padding(horizontal = 2.dp),
-                                contentScale = if (MangaReaderPrefs.stretch) {
-                                    ContentScale.FillWidth
-                                } else {
-                                    ContentScale.Fit
-                                },
-                                colorFilter = pageFilter,
-                            )
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                ReaderPageImage(
+                                    page = page,
+                                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                                    contentScale = if (MangaReaderPrefs.stretch) {
+                                        ContentScale.FillWidth
+                                    } else {
+                                        ContentScale.Fit
+                                    },
+                                    colorFilter = pageFilter,
+                                    onRetry = { refreshPage(page) },
+                                    fillHeight = true,
+                                )
+                            }
                         }
                         // A last, odd page in Double sits where a left-hand
                         // page would, not stretched across both halves.
@@ -3375,9 +3617,8 @@ private fun MangaReaderScreen(
                             .fillMaxWidth(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        AsyncImage(
-                            model = page.page.u,
-                            contentDescription = null,
+                        ReaderPageImage(
+                            page = page,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = margin.dp)
@@ -3395,6 +3636,8 @@ private fun MangaReaderScreen(
                                 ContentScale.FillWidth
                             },
                             colorFilter = pageFilter,
+                            onRetry = { refreshPage(page) },
+                            fillHeight = MangaReaderPrefs.fitHeight,
                         )
                     }
                 }
@@ -3402,7 +3645,7 @@ private fun MangaReaderScreen(
 
             item {
                 Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
-                    if (loading) {
+                    if (loading || refreshingChapter) {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             NuvioLoadingIndicator()
                         }
@@ -3413,12 +3656,22 @@ private fun MangaReaderScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                         )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = { refreshChapter(readingIndex) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Retry chapter")
+                        }
                     }
                     // The strip already runs on into the next chapter, so the
                     // button for it is only for a reader who wants it *now* —
                     // and when the chapter below is already loaded, saying so
                     // is more use than a button that scrolls them into it.
-                    if (nextIndex >= 0 && loaded.contains(nextIndex)) {
+                    if (nextIndex >= 0 && loadedChapters.contains(nextIndex)) {
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Ch. ${route.chapters[nextIndex].number} continues below.",
@@ -3433,7 +3686,7 @@ private fun MangaReaderScreen(
                                 Text("← Ch. ${route.chapters[previousIndex].number}")
                             }
                         }
-                        val jump = nextIndex.takeIf { it >= 0 && !loaded.contains(it) }
+                        val jump = nextIndex.takeIf { it >= 0 && !loadedChapters.contains(it) }
                         if (jump != null) {
                             Button(onClick = { onChapter(jump, 0) }) {
                                 Text("Ch. ${route.chapters[jump].number} →")
@@ -3474,6 +3727,26 @@ private fun MangaReaderScreen(
             )
         }
 
+        readerNotice?.let { notice ->
+            LaunchedEffect(notice) {
+                delay(4_500)
+                readerNotice = null
+            }
+            ReaderPill(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp, start = 24.dp, end = 24.dp),
+            ) {
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
+
         // The chrome floats over the pages in the app's own floating-navbar
         // shape — one dark glass pill per group of controls, with the
         // hairline edge the tab bar has — rather than in a bar that would push
@@ -3510,6 +3783,7 @@ private fun MangaReaderScreen(
                 onTitle = onBack,
                 onChapters = { sheet = ReaderSheet.CHAPTERS },
                 onDisplay = { sheet = ReaderSheet.DISPLAY },
+                onRefresh = { sheet = ReaderSheet.REFRESH },
                 onHelp = { sheet = ReaderSheet.HELP },
                 onLibrary = onToggleLibrary,
             )
@@ -3543,6 +3817,22 @@ private fun MangaReaderScreen(
             )
 
             ReaderSheet.DISPLAY -> ReaderDisplaySheet(onDismiss = { sheet = null })
+
+            ReaderSheet.REFRESH -> ReaderRefreshSheet(
+                chapterNumber = route.chapters.getOrNull(readingIndex)?.number ?: "",
+                pageNumber = visible?.let { it.pageIndex + 1 },
+                onRefreshPage = {
+                    val target = visible
+                    sheet = null
+                    if (target != null) refreshPage(target)
+                },
+                onRefreshChapter = {
+                    val index = readingIndex
+                    sheet = null
+                    refreshChapter(index)
+                },
+                onDismiss = { sheet = null },
+            )
 
             ReaderSheet.HELP -> ReaderHelpSheet(onDismiss = { sheet = null })
 
@@ -3629,9 +3919,10 @@ private fun ReaderTopChrome(
 /**
  * The reader's actions, stacked in one pill down the right edge.
  *
- * Six icons, each a real destination rather than a placeholder: leave the
- * reader, the title's page, its chapters, how the pages are drawn, what the
- * reader does, and whether this title is kept.
+ * Seven icons, each a real destination rather than a placeholder: leave the
+ * reader, the title's page, its chapters, how the pages are drawn, a manual
+ * refresh of the page or chapter, what the reader does, and whether this title
+ * is kept.
  */
 @Composable
 private fun ReaderRail(
@@ -3640,6 +3931,7 @@ private fun ReaderRail(
     onTitle: () -> Unit,
     onChapters: () -> Unit,
     onDisplay: () -> Unit,
+    onRefresh: () -> Unit,
     onHelp: () -> Unit,
     onLibrary: () -> Unit,
     modifier: Modifier = Modifier,
@@ -3669,6 +3961,11 @@ private fun ReaderRail(
                 icon = Icons.Rounded.Settings,
                 description = "How the pages are drawn",
                 onClick = onDisplay,
+            )
+            ReaderPillButton(
+                icon = Icons.Rounded.Refresh,
+                description = "Refresh page or chapter",
+                onClick = onRefresh,
             )
             ReaderPillButton(
                 icon = Icons.Rounded.HelpOutline,
@@ -3810,6 +4107,79 @@ private fun ReaderChapterSheet(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Manual refresh: one page, or the whole chapter under the reader.
+ *
+ * A page retries itself from its own failed state; this sheet is where the
+ * whole chapter is asked for again, which is what a bad connection needs when
+ * several pages arrived incomplete or failed together.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReaderRefreshSheet(
+    chapterNumber: String,
+    pageNumber: Int?,
+    onRefreshPage: () -> Unit,
+    onRefreshChapter: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val dismiss: () -> Unit = {
+        scope.launch { dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss) }
+    }
+
+    NuvioModalBottomSheet(onDismissRequest = dismiss, sheetState = sheetState) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+            Text(
+                text = "Refresh",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.colors.textPrimary,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+            )
+            NuvioBottomSheetDivider()
+            Text(
+                text = "Use this when a page is incomplete or did not load.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.colors.textMuted,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            )
+            if (pageNumber != null) {
+                NuvioBottomSheetActionRow(
+                    title = "Refresh this page (page $pageNumber)",
+                    icon = Icons.Rounded.Refresh,
+                    onClick = {
+                        scope.launch {
+                            dismissNuvioBottomSheet(sheetState = sheetState) { onRefreshPage() }
+                        }
+                    },
+                )
+            } else {
+                Text(
+                    text = "No page is on screen to refresh.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.colors.textMuted,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
+            NuvioBottomSheetActionRow(
+                title = if (chapterNumber.isBlank()) {
+                    "Refresh chapter"
+                } else {
+                    "Refresh chapter (Ch. $chapterNumber)"
+                },
+                icon = Icons.Rounded.Sync,
+                onClick = {
+                    scope.launch {
+                        dismissNuvioBottomSheet(sheetState = sheetState) { onRefreshChapter() }
+                    }
+                },
+            )
         }
     }
 }
