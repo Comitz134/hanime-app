@@ -1,6 +1,5 @@
 // Self-hosted hanime proxy. Zero runtime dependencies — node:http only.
 //
-//   GET /                          web client (public/index.html)
 //   GET /api/health                signer + catalog status
 //   GET /api/videos                paged/filtered catalog
 //   GET /api/videos/:slug          one entry, metadata only
@@ -54,7 +53,6 @@ import {
 } from './playlist-index.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PUBLIC_DIR = path.resolve(HERE, '../public');
 
 // Crawl state for /api/public/crawl. One pass at a time — two concurrent
 // passes would race on the same index file.
@@ -694,36 +692,6 @@ async function handleMangaPage(url, res) {
 }
 
 // --------------------------------------------------------------------------
-// static
-// --------------------------------------------------------------------------
-
-const STATIC_TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.ico': 'image/x-icon',
-  '.webmanifest': 'application/manifest+json',
-};
-
-function serveStatic(pathname, res) {
-  const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  const full = path.resolve(PUBLIC_DIR, rel);
-  // Containment check: never serve outside public/.
-  if (!full.startsWith(PUBLIC_DIR)) return text(res, 403, 'forbidden');
-  if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return text(res, 404, 'not found');
-
-  const body = fs.readFileSync(full);
-  res.writeHead(200, {
-    'content-type': STATIC_TYPES[path.extname(full)] ?? 'application/octet-stream',
-    'content-length': body.length,
-    'cache-control': 'no-cache',
-  });
-  res.end(body);
-}
-
-// --------------------------------------------------------------------------
 // router
 // --------------------------------------------------------------------------
 
@@ -886,20 +854,17 @@ async function handleRequest(req, res) {
     if (videoMatch) return await handleVideo(decodeURIComponent(videoMatch[1]), res);
 
     // A browser redirected here by MyAnimeList after a login (this origin is
-    // the registration's redirect URI, shared by the desktop app and the web
-    // client). A desktop login carries the app's state marker: its code is
-    // stashed and it lands on the sign-in page, never on the web client —
-    // which would run its own callback against a state it never minted and
-    // report a mismatch. An unmarked redirect is the web client's own: its
-    // code is consumed from the address bar, and it is also stashed so an
-    // older desktop build still waiting on its poll is not stranded.
+    // the registration's redirect URI, shared by the desktop app and the
+    // website). A desktop login carries the app's state marker: its code is
+    // stashed and it lands on the sign-in page. An unmarked redirect is
+    // stashed too so an older waiting client is not stranded.
     if (pathname === '/' && (req.method ?? 'GET').toUpperCase() === 'GET') {
       if (handleDesktopLanding(url, res)) return;
       const code = url.searchParams.get('code');
       const state = url.searchParams.get('state');
       if (code && state) stashDesktopCode(state, code);
     }
-    return serveStatic(pathname, res);
+    return json(res, 404, { error: 'not_found', pathname });
   } catch (err) {
     const status = err.status ?? 500;
     if (status >= 500) console.error(`[${pathname}]`, err);

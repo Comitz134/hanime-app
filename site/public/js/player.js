@@ -2,8 +2,8 @@
 //
 // Both work like the desktop app's two steps: a title's Play button opens a
 // sheet with the available streams, and picking one opens the player. Anime
-// streams come from LunarX through the Worker; film streams are the embed
-// doors the Worker probes (unavailable ones stay listed but disabled).
+// streams come from LunarX through the Worker; film streams are the cinehd
+// embed doors (a source that reports ok:false stays listed but disabled).
 
 import { esc, icon, openModal } from './ui.js';
 

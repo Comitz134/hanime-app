@@ -35,7 +35,7 @@ import java.util.regex.Pattern;
  *
  * Interception is the reliable half — every one of these players fetches a
  * `.m3u8` no matter how it is framed — and the JS probe is the belt to that
- * brace, because two of the six never put the URL in a request this class can
+ * brace, because some doors never put the URL in a request this class can
  * see (they assemble it in the page and hand it to a video element):
  *
  *   * `performance.getEntriesByType('resource')` names every URL the page has

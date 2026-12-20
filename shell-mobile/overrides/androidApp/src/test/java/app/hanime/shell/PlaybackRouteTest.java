@@ -23,7 +23,7 @@ import java.util.Map;
  * only way to check:
  *
  *   * which door is tried first, and what URL a door is handed (cinehd's own
- *     six, with the door that last worked at the front);
+ *     seven, with the door that last worked at the front);
  *   * whether an embed is flixcloud's (it needs the payload resolver) or
  *     somebody else's player page (it needs {@link Doors});
  *   * how a flixcloud segment is unwrapped, which is the difference between
@@ -38,9 +38,9 @@ import java.util.Map;
  */
 public class PlaybackRouteTest {
 
-    /** The six cinehd doors, in cinehd's order, as the picker lists them. */
+    /** The seven cinehd doors, in cinehd's order, as the picker lists them. */
     private static final String[] DOOR_IDS = {
-            "max", "vidpro", "v2", "premium", "4k", "vidfast",
+            "orion", "max", "vidpro", "v2", "premium", "4k", "vidfast",
     };
 
     @Test
@@ -59,7 +59,7 @@ public class PlaybackRouteTest {
 
         List<String> rest = new ArrayList<>();
         for (int i = 1; i < order.size(); i++) rest.add(order.get(i).id);
-        assertEquals(List.of("max", "vidpro", "v2", "premium", "4k"), rest);
+        assertEquals(List.of("orion", "max", "vidpro", "v2", "premium", "4k"), rest);
     }
 
     @Test
@@ -188,6 +188,20 @@ public class PlaybackRouteTest {
         String streams = "window.streams = [{\"name\":\"Server1\",\"active\":false,"
                 + "\"url\":\"https:\\\\/\\\\/vixsrc.to\\\\/playlist\\\\/278687?b=1\\\\u0026ub=1\"}];";
         assertEquals("https://vixsrc.to/playlist/278687?b=1&ub=1", Vixsrc.playlistIn(streams));
+
+        // The current page: the master URL is bare and the token, expiry and
+        // asn ride in masterPlaylist.params. Without them the playlist is 403.
+        String tokenised = "<script>window.masterPlaylist = {\n"
+                + "   params: {\n"
+                + "      'token': '6d16ddb0d25b020819b3bcb14101968f',\n"
+                + "      'expires': '1802915629',\n"
+                + "      'asn': '',\n"
+                + "   },\n"
+                + "   url: 'https://vixsrc.to/playlist/278687',\n"
+                + "}</script>";
+        assertEquals(
+                "https://vixsrc.to/playlist/278687?token=6d16ddb0d25b020819b3bcb14101968f&expires=1802915629&asn=",
+                Vixsrc.playlistIn(tokenised));
 
         assertNull(Vixsrc.playlistIn("<html>nothing here</html>"));
         assertNull(Vixsrc.playlistIn(null));

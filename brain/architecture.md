@@ -2,31 +2,25 @@
 slug: architecture
 title: System architecture
 role: system architecture
-updated: "2026-12-18T20:16:26"
----
-
-# System architecture
-
----
-slug: architecture
-title: System architecture
-role: system architecture
-updated: "2026-12-18T04:55:43"
+updated: "2026-12-20T02:19:02"
 ---
 
 # System architecture
 
 ## Overview
 
-Two layers: a local proxy that owns everything upstream, and clients that only
-never speak to it. The clients are forks of finished Nuvio apps carried as
-`overrides/` slices (see [[fork-carried-as-overrides]]), so the layer boundary is
-the only thing that keeps them maintainable.
-
-The public website (`site/`) has its own desktop-look front end in
-`site/public/` (styled after the desktop app) on a Cloudflare Worker instead of
-the local proxy; the old web client stays at `server/public/`. See
-Signed in, it uses the shared SEKAI account (Supabase) for profiles, library, watching, history and the manga shelf ([[website-account-profiles-sync]]). See [[website-on-cloudflare-worker]] for what the website can and cannot do.
+Two layers: a local proxy that owns everything upstream, and clients that never
+speak to it. The apps are forks of finished Nuvio apps carried as `overrides/`
+slices (see [[fork-carried-as-overrides]]): `shell/` (NuvioDesktop) and
+`shell-mobile/` (NuvioMobile, with `SekaiServer` serving the catalogue on
+loopback in-process). The public website (`site/`) runs on a Cloudflare Worker
+and is the only web client. The old `android/` WebView app, the Flutter
+`mobile/` app, the `server/public/` web bundle and the desktop `server/client/`
+bundle were retired and removed on 2026-12-20
+([[old-clients-retired-ci-on-github]]). Signed in, the website uses the shared
+SEKAI account (Supabase) for profiles, library, watching, history and the manga
+shelf ([[website-account-profiles-sync]]). See
+[[website-on-cloudflare-worker]] for what the website can and cannot do.
 
 ## Module graph
 
@@ -35,14 +29,13 @@ graph TD
   subgraph Clients
     Shell[shell/ NuvioDesktop fork]
     Mobile[shell-mobile/ NuvioMobile fork]
-    Web[server/public old web client PWA]
+    Website[site/ website in a browser]
     Addon[Stremio addon consumer]
-    Old[android/ retired 1.0.42]
   end
-  subgraph Server[server/ zero-dep Node]
+  subgraph Server[server/ zero-dep Node API]
     Api[server.mjs routes]
     Anime[hanime.mjs catalogue + playback]
-    Films[fmovies.mjs TMDB + six doors]
+    Films[fmovies.mjs TMDB + seven doors]
     Manga[server manga routes + mangafire]
     Mal[mal.mjs MyAnimeList]
     Al[anilist proxy]
@@ -58,7 +51,6 @@ graph TD
   Upstream[(upstream site, cinehd doors, mangafire, TMDB, MAL, AniList)]
   Shell --> Api
   Mobile --> Api
-  Web --> Api
   Addon --> AddonM
   Api --> Anime & Films & Manga & Mal & Al
   Anime & Films --> Browser
@@ -79,15 +71,24 @@ graph TD
   and `token.mjs`; a client never holds it.
 - **Playback must be a URL a native player can hold.** Hence the loopback relay:
   upstream playlists are referer-bound and short-lived.
+- **Film playback is lazy.** Door pages hold only a player page; stream lists
+  return `/play/films/…?door=<label>` links and resolution runs when the player
+  opens one. There are seven cinehd doors with Orion first
+  ([[film-doors-seven-lazy-playback]]).
 - **No npm dependencies in `server/`.** A dependency-free server is also a
   dependency-free upgrade for a machine that just wants to watch something.
-- **The fork boundary is `overrides/`.** Upstream is fetched into
-  `.upstream/` by `sync.sh` and the overrides are laid on top, so upstream
-  updates stay applicable.
+  `server/` is API-only; it no longer bundles a web client.
+- **The fork boundary is `overrides/`.** Upstream is fetched into `.upstream/`
+  by `sync.sh` and the overrides are laid on top of it, so upstream updates
+  stay applicable.
 - **The phone app keeps the old shell's package id and signing key.** That is
   what makes an installed 1.0.x app update into the new one, and it is why the
-  release key is an operational asset, not a detail.
+  release key (`keystore/release.jks`, gitignored) is an operational asset, not
+  a detail.
 - **The website has no Node.** `site/worker.js` answers only the routes the
   website calls; AniList and the MangaFire v2 catalog are called by the browser
   itself, and mfcdn reader images cannot be proxied from a Worker (see
-  [[website-on-cloudflare-worker]]).
+  [[website-on-cloudflare-worker]]). The Worker does not probe film doors.
+- **CI is on GitHub Actions.** `.github/workflows/ci.yml` runs server tests,
+  the Worker syntax check, phone JVM tests and a debug APK build
+  ([[old-clients-retired-ci-on-github]]).

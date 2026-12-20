@@ -15,7 +15,7 @@
 // twin all speak, and a rename would strand every one of them for a change that
 // is about where the data comes from, not what it looks like.
 //
-// The doors are the six cinehd lists first (Max, Vidpro, V2, Premium, 4K,
+// The doors are cinehd's current list (Orion, Max, Vidpro, V2, Premium, 4K,
 // Vidfast), in its own order. A door is only offered if it answers: hosts
 // rotate and go dark, so each is knocked on when a title is opened (once per
 // ten minutes per URL) and a door that did not answer is a disabled button with
@@ -43,6 +43,11 @@ const VIDSRC_DATA = 'https://data.vidsrc.sh/api.php';
 
 /** The doors, in cinehd's order, with its own URL formats. */
 const SERVERS = [
+  {
+    id: 'orion', label: 'Orion',
+    movie: 'https://player.cinehd.tw/embed/movie/{id}?autoplay=1',
+    tv: 'https://player.cinehd.tw/embed/tv/{id}/{season}/{episode}?autoplay=1',
+  },
   {
     id: 'max', label: 'Max',
     movie: 'https://ythd.org/embed/{id}',

@@ -101,7 +101,7 @@ test('checkSigner loads a module, signs a request, decodes the answer, and repor
   }
 });
 
-test('repair re-vendors from mocked chunks and writes all three copies', async () => {
+test('repair re-vendors from mocked chunks and writes both copies', async () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-repair-test-'));
   try {
     const logs = [];
@@ -118,13 +118,13 @@ test('repair re-vendors from mocked chunks and writes all three copies', async (
       return new Response('not found', { status: 404 });
     };
 
-    const result = await repair({ repo, fetchImpl, rebuild: false, log: (m) => logs.push(m) });
+    const result = await repair({ repo, fetchImpl, log: (m) => logs.push(m) });
     assert.equal(result.ok, true);
     assert.equal(result.first, 'Fixture Manga');
     assert.equal(result.siteBuild, 'dc817a63021a0976bdd4fc81ad7d45ac');
 
     const written = TARGETS.map((rel) => fs.readFileSync(path.join(repo, rel), 'utf8'));
-    assert.equal(new Set(written).size, 1, 'the three copies differ');
+    assert.equal(new Set(written).size, 1, 'the two copies differ');
     assert.ok(written[0].includes('export default mfMod;'));
     assert.ok(logs.some((line) => line.includes('candidate OK')));
   } finally {

@@ -15,14 +15,14 @@
 // accounts/README.md.
 //
 // The keys below are the project's *publishable* keys: public by design, the
-// same ones baked into the desktop build and the web client bundle. They are
-// not secrets, and there is no service-role key anywhere in this file.
+// same ones baked into the desktop build and the website. They are not secrets,
+// and there is no service-role key anywhere in this file.
 
-// The phone's own payload builders, imported rather than copied: this probe is
-// supposed to fail when the client's idea of a row changes, and a copy of that
-// idea would only ever agree with itself. The module is pure — no storage, no
-// network, no DOM — so it runs under node as it is.
-import { historyPayload, libraryPayload, progressPayload } from '../server/client/src/account-model.js';
+// The retired web client's payload builders, kept beside this probe rather than
+// copied: this probe is supposed to fail when the row contract changes, and a
+// copy of that idea would only ever agree with itself. The module is pure — no
+// storage, no network, no DOM — so it runs under node as it is.
+import { historyPayload, libraryPayload, progressPayload } from './account-model.js';
 
 const SUPABASE_URL = (process.env.SEKAI_SUPABASE_URL ?? 'https://hijiurhppikjgammgdmg.supabase.co').replace(/\/+$/, '');
 const PUBLISHABLE_KEY = process.env.SEKAI_SUPABASE_KEY ?? 'sb_publishable_nr-W-nQRbUEg7pJ3ipMUxA_fwqw6t5e';
@@ -193,7 +193,7 @@ async function main() {
   // ------------------------------------------------- the phone's own rows
   //
   // The phone is the other client of this same account, and it does not
-  // hand-write what it sends: `client/src/account-model.js` builds the payload
+  // hand-write what it sends: `accounts/account-model.js` builds the payload
   // from its own records. Pushing *those* payloads here is what makes this run
   // a check on the client rather than on a hand-written idea of it — a renamed
   // field or a position left in seconds fails here instead of filing a row the

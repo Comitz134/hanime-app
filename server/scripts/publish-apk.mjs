@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Publish an APK as the update source for installed apps.
 //
-//   node scripts/publish-apk.mjs ../android/app/build/outputs/apk/release/app-release.apk
+//   node scripts/publish-apk.mjs ../shell-mobile/.upstream/androidApp/build/outputs/apk/full/release/androidApp-full-universal-release.apk
 //   node scripts/publish-apk.mjs path/to/app.apk --notes "Playlists tab, faster search"
 //   node scripts/publish-apk.mjs path/to/app.apk --dry-run
 //
@@ -9,8 +9,8 @@
 // That is the whole point: the number the updater compares must come from the
 // binary it is about to install, or an app can be told to update to itself.
 //
-// Requires aapt2 on PATH or in the toolchain documented in
-// README-ANDROID-BUILD.md. Set AAPT2 to point at it explicitly.
+// Requires aapt2 on PATH or in the Android SDK (`$ANDROID_HOME/build-tools/`).
+// Set AAPT2 to point at it explicitly.
 
 import fs from 'node:fs';
 import path from 'node:path';

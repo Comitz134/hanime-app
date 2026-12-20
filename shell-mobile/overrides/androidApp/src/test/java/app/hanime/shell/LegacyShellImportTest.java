@@ -14,9 +14,8 @@ import org.junit.Test;
  * cost a sign-in — a record read as `null`, or tokens taken from a shape the
  * old client never wrote — so it is pinned here.
  *
- * The fixture is the exact shape `sessionFrom` in
- * `server/client/src/account.js` stores: `access`, `refresh`, `expiresAt`,
- * `email`, `userId`.
+ * The fixture is the exact shape the old web client's `sessionFrom` stored:
+ * `access`, `refresh`, `expiresAt`, `email`, `userId`.
  */
 public class LegacyShellImportTest {
 

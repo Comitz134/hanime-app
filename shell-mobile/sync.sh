@@ -64,13 +64,11 @@ fi
 # Gradle declares local.properties as an input and the Android plugin needs an
 # SDK path in it; nothing about it is source, so it is generated here and left
 # alone afterwards. The GitHub release wrapper the CI uses is not needed: the
-# keystore beside android/ signs the *release* build, and a debug build (which
-# is what sync.sh + install-mobile.sh build) uses the debug keystore instead.
+# keystore in the repository root's keystore/ directory signs the *release*
+# build, and a debug build (which is what sync.sh + install-mobile.sh build)
+# uses the debug keystore instead.
 if [ ! -f "$dest/local.properties" ]; then
   sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-  if [ -z "$sdk" ] && [ -d "$repo/android" ] && [ -f "$repo/android/local.properties" ]; then
-    sdk="$(sed -n 's/^sdk\.dir=//p' "$repo/android/local.properties" | head -1)"
-  fi
   if [ -n "$sdk" ]; then
     # Forward slashes on purpose: a .properties file treats a backslash as an
     # escape, so `F:\atc` arrives at the plugin mangled unless it is doubled —

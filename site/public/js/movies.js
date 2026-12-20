@@ -1,6 +1,6 @@
 // movies.js — film and series title pages. Details, seasons and episodes come
-// from TMDB through the Worker's /api/fmovies routes; streams are the six
-// embed doors the Worker probes (unavailable ones are disabled in the picker).
+// from TMDB through the Worker's /api/fmovies routes; streams are the seven
+// cinehd embed doors, listed for the browser to open in the picker.
 
 import * as api from './api.js';
 import {

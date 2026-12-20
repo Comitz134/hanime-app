@@ -62,6 +62,11 @@ final class Vixsrc {
     /** Just the id, for a page that writes the URL in pieces. */
     private static final Pattern PLAYLIST_ID = Pattern.compile("playlist/(\\d+)");
 
+    /** The master playlist's query parameters: token, expires, asn. */
+    private static final Pattern PARAMS_BLOCK = Pattern.compile("params\\s*:\\s*\\{([^}]*)\\}");
+    private static final Pattern PARAM_VALUE =
+            Pattern.compile("['\"](\\w+)['\"]\\s*:\\s*['\"]([^'\"]*)['\"]");
+
     private Vixsrc() {
     }
 
@@ -123,6 +128,12 @@ final class Vixsrc {
      * Both spellings are JSON-escaped in their own way (`\/`, `\u0026`, and in
      * the streams array a doubled backslash), and the escaping is what makes a
      * regex awkward, so it is undone first and the flattened page is read.
+     *
+     * Since 2026-12 the master URL carries no query of its own: the page puts
+     * `token`, `expires` and `asn` in `masterPlaylist.params` and the player
+     * appends them. Asking for the bare `/playlist/<n>` is answered 403, so the
+     * parameters are appended here — without them the playlist is refused and
+     * the walk thinks this door is dark.
      */
     static String playlistIn(String html) {
         if (html == null || html.isEmpty()) return null;
@@ -135,7 +146,7 @@ final class Vixsrc {
         Matcher master = MASTER_URL.matcher(flat);
         while (master.find()) {
             String url = master.group(1);
-            if (url.contains("/playlist/")) return absolutize(url);
+            if (url.contains("/playlist/")) return absolutize(withParams(url, flat));
         }
 
         Matcher full = PLAYLIST_URL.matcher(flat);
@@ -144,6 +155,22 @@ final class Vixsrc {
         Matcher id = PLAYLIST_ID.matcher(flat);
         if (id.find()) return BASE + "/playlist/" + id.group(1) + "?b=1";
         return null;
+    }
+
+    /** Append the master playlist's token, expires and asn query parameters. */
+    private static String withParams(String url, String flat) {
+        Matcher block = PARAMS_BLOCK.matcher(flat);
+        if (!block.find()) return url;
+        StringBuilder query = new StringBuilder();
+        Matcher param = PARAM_VALUE.matcher(block.group(1));
+        while (param.find()) {
+            String key = param.group(1);
+            if (!"token".equals(key) && !"expires".equals(key) && !"asn".equals(key)) continue;
+            if (query.length() > 0) query.append('&');
+            query.append(key).append('=').append(param.group(2));
+        }
+        if (query.length() == 0) return url;
+        return url + (url.indexOf('?') >= 0 ? "&" : "?") + query;
     }
 
     private static String absolutize(String url) {

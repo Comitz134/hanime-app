@@ -23,17 +23,11 @@ server/data/*.tmp
 
 # the signing identity. Losing this makes future updates impossible; leaking
 # it lets a third party sign binaries as this app. Never commit.
-android/keystore/
-android/keystore.properties
+keystore/
+keystore.properties
 
 # --- machine-local / generated ---------------------------------------------
-# sdk.dir differs per machine (this one lives at F:\atc\android-sdk).
-android/local.properties
-
 # build outputs — reproducible from source with gradle
-android/app/build/
-android/build/
-android/.gradle/
 *.apk
 *.aab
 

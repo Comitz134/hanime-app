@@ -6,8 +6,8 @@ headline, device stage, screen picker, feature bands, sources, GitHub releases,
 closing download band, legal footer). The web app behind it at `/home` keeps
 the desktop SEKAI look (dark theme, hover-expanding icon rail, hero carousel,
 poster shelves, desktop title pages, stream picker, theme cards). It is its own
-small front end in `site/public/`, separate from the old web client
-(`server/public/index.html`), the desktop app and the phone app.
+small front end in `site/public/`, separate from the desktop app and the phone
+app.
 
 Hosted with Freebuff Sites. There is no Node server behind it: Sites serves the
 static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
@@ -36,7 +36,7 @@ static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
 | `public/js/api.js` | AniList queries (browser), Worker calls for LunarX/fmovies, re-exports MangaFire v2 |
 | `public/js/ui.js`, `player.js` | cards, shelves, skeletons, toasts, modals, stream picker, full-screen embed player, reader |
 | `public/js/home.js`, `search.js`, `library.js`, `settings.js`, `anime.js`, `movies.js`, `manga.js` | page views |
-| `public/js/manga-api.js`, `mangafire-polyfill.js` | vendored MangaFire v2 client (copy of the old web client's) |
+| `public/js/manga-api.js`, `mangafire-polyfill.js` | vendored MangaFire v2 client (the signer is checked and repaired by `server/scripts/mangafire-signer.mjs`) |
 
 ## Look
 
@@ -98,7 +98,7 @@ the site uses the same SEKAI account as the desktop app and the phone app:
     `{id,title,poster,chapter,number,page,at,read,mal,chapters}` rows — the
     same field the phone reads and writes. Other blob fields are preserved.
 - **Not synced, by design**: watched episode marks and recent searches (the
-  phone and the old web client keep watched marks local too; MyAnimeList is the
+  phone and the site keep watched marks local too; MyAnimeList is the
   account's watched list), MAL UI (the site origin is not a registered MAL
   redirect URI), and manga history openings (the phone owns those rows). The
   reader's last page stays on this device; the shelf and last chapter opened
@@ -113,7 +113,8 @@ the site uses the same SEKAI account as the desktop app and the phone app:
 - Anime playback: episode list from the Worker, stream picker, embed player,
   Continue Watching / resume, watched marks (local).
 - Movies and TV: details, seasons and episodes, stream picker showing the
-  cinehd doors that are up (`ok: true`); films play in the embed doors.
+  seven cinehd doors (Orion, Max, Vidpro, V2, Premium, 4K, Vidfast); films play
+  in the embed doors directly from the visitor's browser.
 - Manga: catalogue, title page, chapter list, save, last-read chapter, Continue
   Reading (with `?read=<chapterId>` auto-opening the reader), History.
 - Account, profiles and sync as described above.
@@ -129,7 +130,7 @@ the site uses the same SEKAI account as the desktop app and the phone app:
   that opens the same chapter on mangafire.to (`/title/<hid>/chapter/<id>`) in
   a new tab. Covers, search, filters, title pages and chapter lists still work.
 - **MyAnimeList link/sync**: no MAL UI on the site; the Worker's `/api/mal/*`
-  routes remain for the old web client.
+  routes remain as API parity.
 - **Films in-app resolver** (the server's Chrome/CDP walk) is not on the
   website; films play in the embed doors instead.
 
@@ -148,5 +149,5 @@ scroll, mobile menu open/Escape, mobile tab switch, no horizontal overflow and
 zero page or console errors. `/`, `/home`, `/landing.css`, `/js/landing.js`,
 the three screenshots and `/api/health` all answer 200.
 
-The old web client under `server/public/` is still built with
-`cd server && node client/build.mjs`; the website does not use that bundle.
+The old web client and the retired phone clients are gone; `site/` is the only
+browser client in this repository.

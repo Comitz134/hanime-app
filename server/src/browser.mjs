@@ -1,6 +1,6 @@
 // A real browser, borrowed for one question: what does the player actually play?
 //
-// The film doors (the six embeds behind the movies area) do not expose an API. Their player
+// The film doors (the seven embeds behind the movies area) do not expose an API. Their player
 // builds a signed CDN URL at runtime — the signature comes out of their own
 // JavaScript, it changes with every deployment, and the CDN refuses anything
 // that did not come from a page on their site (no referer, 403). What *can* be
@@ -127,7 +127,7 @@ export function isPlaylistUrl(url) {
 /**
  * A body that *is* a playlist, whatever its URL or content-type says.
  *
- * Two of the six doors never ask for a URL ending in `.m3u8`: they fetch their
+ * Some of the seven doors never ask for a URL ending in `.m3u8`: they fetch their
  * own playlist endpoint and read base64 out of it (Vidpro), which is why this
  * resolves by content as well as by name. Returns the string to hand back, or
  * null when the body is not a playlist at all.

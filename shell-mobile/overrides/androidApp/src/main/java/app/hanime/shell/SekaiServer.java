@@ -26,6 +26,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The catalogue, on loopback, inside this app.
@@ -101,10 +103,9 @@ final class SekaiServer {
     private static final long RESOLVE_BUDGET_MS = 30_000;
 
     /**
-     * The film walk's own, shorter budget. A film has six doors and the first
-     * that answers wins, so a reader is waiting on a page load rather than a
-     * chain; the app's own request for a stream list times out before a long
-     * walk would finish, and a door that did not answer is remembered anyway.
+     * The film walk's own budget, spent only when the player opens a film
+     * link. The first door that answers wins, so the usual wait is one page
+     * load; a door that did not answer is remembered anyway.
      */
     private static final long FILM_BUDGET_MS = 20_000;
 
@@ -263,6 +264,9 @@ final class SekaiServer {
         // The signed HLS relay: playlists rewritten so every nested URI comes
         // back through here, segments proxied with the headers upstream wants.
         if (path.equals("/relay")) return HlsRelay.handle(request.query);
+        // The lazy door walk behind the film stream list: each entry there is
+        // one of these links, and the walk runs when the player opens it.
+        if (path.startsWith("/play/films/")) return playFilm(request);
         // The signer's host page and its module, straight out of the APK, for a
         // check over loopback (`adb forward` + `/signer.html` says whether the
         // module boots on this device). The signer's own WebView does not use
@@ -1235,51 +1239,117 @@ final class SekaiServer {
     }
 
     /**
-     * A film's doors, opened here instead of in a browser.
+     * A film's doors, listed for the player without opening any of them.
      *
-     * Each door hands out a *player page*, not media, and the URL a player can
-     * decode only exists once that page has booted its own player. So the first
-     * door that yields a playlist becomes a loopback link the app's player can
-     * open, and the walk stops there — a second resolve is a second page load a
-     * reader waiting for playback should not pay for. The door that answered is
-     * remembered, and tried first for the next title.
-     *
-     * If no door yields one inside the budget, the doors are still listed as
-     * `externalUrl`: a page that opens in the system browser is worse than a
-     * stream, and much better than a title that claims to have no sources.
+     * Each door hands out a *player page*, not media, so resolving one costs a
+     * page load. Doing that here made the stream picker wait for the whole
+     * walk (and showed only a generic "Films" entry when it ran out of time).
+     * Instead every door is one loopback `/play/films/…?door=<label>` link: the
+     * list answers at once with cinehd's own door names, and the walk runs only
+     * for the door the reader picks. The door named in the link reorders the
+     * walk (the first one that works still wins), so a dark door falls through
+     * to the others. Vidpro leads the list because it is the fastest to resolve.
      */
     private static JSONArray filmStreams(Id ref) throws Exception {
         boolean series = ref.area.equals("ft");
+        JSONArray streams = new JSONArray();
+        if (application == null) return streams;
         Map<String, String> query = new HashMap<>();
         query.put("season", String.valueOf(ref.season == null ? 1 : ref.season));
         query.put("episode", String.valueOf(ref.episode == null ? 1 : ref.episode));
-        // No health knock: this path opens the doors itself, in order, and a
-        // six-door probe would spend the budget before the first page loaded.
+        // No health knock: the list is door URLs only.
         query.put("probe", "0");
 
         Fmovies.Result result = Fmovies.handle(
                 "/api/fmovies/" + (series ? "tv" : "movie") + "/" + seg(ref.key) + "/player",
                 query);
-        JSONArray streams = new JSONArray();
         if (result.status != 200) return streams;
 
         JSONArray sources = new JSONObject(result.body).optJSONArray("sources");
-        if (sources == null || application == null) return streams;
+        if (sources == null) return streams;
 
-        // The walk's order is the source's own rule (`Fmovies.inAppOrder`), the
-        // same one the Node twin uses, with the door that last answered at the
-        // front. A door is matched back to the source the route listed by id,
-        // so the URL opened here is the one the picker shows.
+        String path = filmPlayPath(ref);
+        String joiner = path.indexOf('?') >= 0 ? "&" : "?";
+        for (Fmovies.Door door : Fmovies.inAppOrder(preferredDoor)) {
+            JSONObject source = null;
+            for (int i = 0; i < sources.length(); i++) {
+                JSONObject candidate = sources.optJSONObject(i);
+                if (candidate != null && door.id.equals(optText(candidate, "id"))) {
+                    source = candidate;
+                    break;
+                }
+            }
+            if (source == null) continue;
+            String label = optText(source, "label");
+            if (label.isEmpty()) continue;
+            streams.put(new JSONObject()
+                    .put("name", label)
+                    .put("title", label)
+                    .put("description", "Films · In-app")
+                    .put("url", "http://127.0.0.1:" + PORT + path + joiner
+                            + "door=" + URLEncoder.encode(label, "UTF-8")));
+        }
+        return streams;
+    }
+
+    /** One film or episode link the player hands back to this server. */
+    private static String filmPlayPath(Id ref) throws Exception {
+        boolean series = ref.area.equals("ft");
+        String path = "/play/films/" + (series ? "tv" : "movie") + "/" + seg(ref.key);
+        if (series) {
+            path += "?season=" + (ref.season == null ? 1 : ref.season)
+                    + "&episode=" + (ref.episode == null ? 1 : ref.episode);
+        }
+        return path;
+    }
+
+    /**
+     * GET /play/films/(movie|tv)/:slug?season=&episode=&door= — resolve one
+     * door and redirect into the relay.
+     */
+    private static Resp playFilm(Request request) throws Exception {
+        Matcher m = Pattern.compile("^/play/films/(movie|tv)/([a-z0-9.-]+)$")
+                .matcher(request.path);
+        if (!m.matches()) return Resp.json(404, "{\"error\":\"not_found\"}");
+        boolean series = "tv".equals(m.group(1));
+        int season = series ? Math.max(1, number(request.query, "season")) : 1;
+        int episode = series ? Math.max(1, number(request.query, "episode")) : 1;
+        Id ref = new Id(series ? "ft" : "fm", m.group(2), season, episode);
+        String link = resolveFilmLink(ref, text(request.query, "door"));
+        if (link == null) {
+            Resp response = new Resp(404, "text/plain; charset=utf-8",
+                    "nothing to play".getBytes(StandardCharsets.UTF_8));
+            response.cacheControl = "no-store";
+            return response;
+        }
+        Resp response = new Resp(302, "text/plain; charset=utf-8", new byte[0]);
+        response.headers.put("location", link);
+        response.cacheControl = "no-store";
+        return response;
+    }
+
+    /** The door walk itself: a loopback relay link, or null when none plays. */
+    private static String resolveFilmLink(Id ref, String wantedDoor) throws Exception {
+        if (application == null) return null;
+        boolean series = ref.area.equals("ft");
+        Map<String, String> query = new HashMap<>();
+        query.put("season", String.valueOf(ref.season == null ? 1 : ref.season));
+        query.put("episode", String.valueOf(ref.episode == null ? 1 : ref.episode));
+        query.put("probe", "0");
+        Fmovies.Result result = Fmovies.handle(
+                "/api/fmovies/" + (series ? "tv" : "movie") + "/" + seg(ref.key) + "/player",
+                query);
+        if (result.status != 200) return null;
+        JSONArray sources = new JSONObject(result.body).optJSONArray("sources");
+        if (sources == null) return null;
+
         // The first door that named a playlist, kept in case none of them can
-        // prove the playlist loads. A door that hands over a URL its own CDN
-        // then refuses is a door that half-answered, and half an answer still
-        // beats sending the reader to a browser — the player's own request may
-        // well succeed where this probe did not.
+        // prove the playlist loads. Half an answer still beats no answer — the
+        // player's own request may succeed where this probe did not.
         String stranded = null;
         String strandedDoor = null;
-
         long deadline = System.currentTimeMillis() + FILM_BUDGET_MS;
-        for (Fmovies.Door door : Fmovies.inAppOrder(preferredDoor)) {
+        for (Fmovies.Door door : Fmovies.inAppOrder(wantedDoor)) {
             JSONObject source = null;
             for (int i = 0; i < sources.length(); i++) {
                 JSONObject candidate = sources.optJSONObject(i);
@@ -1295,57 +1365,24 @@ final class SekaiServer {
 
             Doors.Found found = Doors.resolve(application, url);
             if (found == null) continue;
-            // A door that named a playlist that will not load is a door that
-            // did not answer: the walk moves on instead of handing the player
-            // a link that plays black.
             if (!HlsRelay.reachable(found.url, found.referer, Doors.originOf(url))) {
-                Log.i(TAG, "door " + optText(source, "label")
+                Log.i(TAG, "door " + door.label
                         + " gave a playlist that will not load — next door");
-                // Not cached: the player's own *Refresh streams* asks again,
-                // and a door that answers differently the second time deserves
-                // the chance to. A fifteen-minute memory of a URL that 403s
-                // would make that button a no-op.
                 Doors.forget(url);
                 if (stranded == null) {
                     stranded = HlsRelay.linkVia(found.url, found.referer, Doors.originOf(url), null);
-                    strandedDoor = optText(source, "id");
+                    strandedDoor = door.id;
                 }
                 continue;
             }
-
-            String label = optText(source, "label");
-            streams.put(new JSONObject()
-                    .put("name", "Films")
-                    .put("title", label.isEmpty() ? "In-app" : label)
-                    .put("description", "In-app")
-                    .put("url", HlsRelay.linkVia(found.url, found.referer,
-                            Doors.originOf(url), null)));
-            preferredDoor = optText(source, "id");
-            break;
+            preferredDoor = door.id;
+            return HlsRelay.linkVia(found.url, found.referer, Doors.originOf(url), null);
         }
-
-        if (streams.length() == 0 && stranded != null) {
-            streams.put(new JSONObject()
-                    .put("name", "Films")
-                    .put("title", "In-app")
-                    .put("description", "In-app")
-                    .put("url", stranded));
+        if (stranded != null) {
             preferredDoor = strandedDoor;
+            return stranded;
         }
-
-        if (streams.length() == 0) {
-            for (int i = 0; i < sources.length(); i++) {
-                JSONObject source = sources.optJSONObject(i);
-                String url = source == null ? "" : optText(source, "url");
-                if (url.isEmpty()) continue;
-                String label = optText(source, "label");
-                streams.put(new JSONObject()
-                        .put("name", "Films")
-                        .put("title", label.isEmpty() ? "Embed" : label)
-                        .put("externalUrl", url));
-            }
-        }
-        return streams;
+        return null;
     }
 
     /** The first `count` entries of an array — a cast list is not a rail. */
@@ -1895,6 +1932,7 @@ final class SekaiServer {
         private String reason() {
             switch (status) {
                 case 200: return "OK";
+                case 302: return "Found";
                 case 400: return "Bad Request";
                 case 404: return "Not Found";
                 case 405: return "Method Not Allowed";

@@ -23,8 +23,8 @@ shell-mobile/
 ## Run it
 
 Requirements: **JDK 17** (`JAVA_HOME`), the **Android SDK** (`ANDROID_HOME`, or
-the `sdk.dir` this repo's `android/local.properties` already records), and
-**adb** (on `PATH`, or in `$ANDROID_HOME/platform-tools`). A first fetch of
+the `sdk.dir` the build tree's `local.properties` records), and **adb** (on
+`PATH`, or in `$ANDROID_HOME/platform-tools`). A first fetch of
 upstream is a few hundred MB, and the first build of it took **10m 23s** on this
 machine; later builds are incremental.
 
@@ -64,15 +64,15 @@ so the wrong source would have offered an update that could only fail.
 
 ## Shipping it
 
-The release key is `android/keystore/release.jks` (alias `shell`), read from
-`android/keystore.properties` — which is gitignored, so the passwords never
+The release key is `keystore/release.jks` (alias `shell`), read from
+`keystore/keystore.properties` — which is gitignored, so the passwords never
 enter a tracked file. Gradle takes them from the environment (`NUVIO_RELEASE_*`)
 and the APK's own digest, package and signer are read back afterwards rather
 than trusted:
 
 ```bash
-ks=android/keystore.properties
-export NUVIO_RELEASE_STORE_FILE="$PWD/android/$(sed -n 's/^storeFile=//p' "$ks" | tr -d '\r')"
+ks=keystore/keystore.properties
+export NUVIO_RELEASE_STORE_FILE="$PWD/keystore/release.jks"
 export NUVIO_RELEASE_STORE_PASSWORD="$(sed -n 's/^storePassword=//p' "$ks" | tr -d '\r')"
 export NUVIO_RELEASE_KEY_ALIAS="$(sed -n 's/^keyAlias=//p' "$ks" | tr -d '\r')"
 export NUVIO_RELEASE_KEY_PASSWORD="$(sed -n 's/^keyPassword=//p' "$ks" | tr -d '\r')"
@@ -118,13 +118,13 @@ failure and exits non-zero rather than reporting a success it did not get.
 Everything below was checked on the device, not inferred from a build:
 
 *   **It signs in to this project's account.** The same email and password as
-    the desktop window and the phone's web client. The library, watch positions
+    the desktop window and the website. The library, watch positions
     and history are the account's, so a title left half-watched on the desktop
     is on the phone's Home rail with its progress — and vice versa.
 *   **Five shelves, from this catalogue**, all under an addon manifest the app
     serves itself: *Anime — trending now* (AniList + LunarX), *Films — popular
     now* and *Series — popular now* (cinehd's catalogue: TMDB search, trending
-    and details, the same six doors the desktop window frames), and the two 18+
+    and details, the same seven doors the desktop window frames), and the two 18+
     shelves from this project's own catalogue reader. Ids are the account's own
     (`ha:an:`, `ha:fm:`, `ha:ft:`, `ha:ad:`), which is what makes a title the
     same title on every screen.
@@ -185,12 +185,15 @@ app's Manga shelf is its own store — so that shelf starts empty.
 A stream picker that hands the player a *page* is a stream picker that opens a
 browser. Everything this app lists as a source is a URL ExoPlayer can decode:
 
-*   **Films and series** go through cinehd's six doors (Vidpro/vixsrc, Max, V2,
-    Premium, 4K, Vidfast). Each is a player page, so `Doors` loads it in a
-    WebView that is never shown, watches the playlist the page itself fetches
-    (interception, plus a JS probe for the players that assemble the URL in the
-    page), and hands back the first `.m3u8`. The walk stops at the first door
-    that answers and remembers it, so the next title starts there.
+*   **Films and series** go through cinehd's seven doors (Orion, Max,
+    Vidpro/vixsrc, V2, Premium, 4K, Vidfast). Each is a player page, so `Doors`
+    loads it in a WebView that is never shown, watches the playlist the page
+    itself fetches (interception, plus a JS probe for the players that assemble
+    the URL in the page), and hands back the first `.m3u8`. The stream list is
+    instant: it names each door and returns one `/play/films/…?door=<label>`
+    link per door; the walk runs only when the player opens a link, stops at the
+    first door that answers and remembers it, so the next title starts there.
+    Vidpro (vixsrc) is resolved over plain HTTP without a WebView.
 *   **Anime** is LunarX's embeds. flixcloud is resolved by `FlixCloud` + `FlixMixer`
     (their obfuscated payload needs a wasm module, which is why a WebView runs it),
     and every other embed goes through the same door resolver as a film.

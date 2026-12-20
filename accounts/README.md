@@ -1,9 +1,9 @@
 # The account backend
 
 One Supabase project is the account for both clients: the desktop window
-(Nuvio's own Compose UI, this fork's build of it) and the phone's web client.
-A reader signs in once and gets one library, one set of profiles and one set of
-watch positions, whichever screen they are holding.
+(Nuvio's own Compose UI, this fork's build of it) and the phone app. A reader
+signs in once and gets one library, one set of profiles and one set of watch
+positions, whichever screen they are holding.
 
 ## The project
 
@@ -16,10 +16,9 @@ Both are **publishable**: they ship inside every client and carry no privileges
 of their own. The desktop build bakes the same pair (`SupabaseDefaultUrl` /
 `SupabaseDefaultAnonKey` in
 [`../shell/overrides/composeApp/build.gradle.kts`](../shell/overrides/composeApp/build.gradle.kts)),
-`client/build.mjs` bakes it into the web client's bundle, and this directory's
-probe reads it. Row-level security — not key secrecy — is what keeps one
-reader's library out of another's. The **service-role key is never in a
-client**: it would bypass every policy, and nothing here needs it.
+and this directory's probe reads it. Row-level security — not key secrecy — is
+what keeps one reader's library out of another's. The **service-role key is
+never in a client**: it would bypass every policy, and nothing here needs it.
 
 Every table is owner-scoped by `auth.uid()` from RLS policies, and the functions
 over them run as the caller (`security invoker`). There is no privileged bypass
@@ -123,11 +122,9 @@ account"). It keeps in step the things the phone and the window share:
     because it is the account's list rather than this device's, the Library
     view's Clear button empties it for the account.
 
-Every write goes through one queue (`client/src/account-queue.js`): writes about
-the same title collapse into the newest, a burst becomes one call per dataset,
-and a call that fails is retried on a backoff rather than lost — which is what
-keeps a two-hour watch to a handful of requests and lands a session that
-happened offline.
+The old web client's queue (`account-queue.js`) retired with that client. Its
+shared row payloads remain in [`account-model.js`](account-model.js), which
+this directory's probe imports.
 
 It deliberately does not sync its manga reading or its films-area library (both
 keep their own stores with their own ids — see below), or episode marks (the 18+

@@ -15,9 +15,9 @@
 // real /titles/top request, fetches it, decrypts the answer and reads the first
 // title. When that fails, repair fetches the site's home page, downloads the
 // current polyfill-*.js and the rolldown-runtime-*.js it imports, inlines them
-// into one ES module (with the anti-tamper probe patched so esbuild can parse
-// it), checks the candidate before touching the tree, writes the three copies
-// and rebuilds the old web client bundle.
+// into one ES module (with the anti-tamper probe patched so it parses), checks
+// the candidate before touching the tree and writes the two copies: the
+// website's and the phone app's.
 //
 // The phone app carries its own copy of the same file
 // (shell-mobile/overrides/androidApp/src/main/assets/mangafire-polyfill.js);
@@ -26,7 +26,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -44,7 +43,6 @@ const TIMEOUT_MS = 15_000;
 export const TARGETS = [
   'site/public/js/mangafire-polyfill.js',
   'shell-mobile/overrides/androidApp/src/main/assets/mangafire-polyfill.js',
-  'server/client/src/mangafire-polyfill.js',
 ];
 
 const HEADER = `// mangafire-polyfill.js — vendored from mangafire.to (site build mf24).
@@ -63,7 +61,7 @@ const HEADER = `// mangafire-polyfill.js — vendored from mangafire.to (site bu
 // The chunk imports a tiny helper from rolldown-runtime-*.js. Both modules are
 // inlined here, each in its own scope, so the file is one self-contained ES
 // module with a default export and no top-level single-letter bindings (those
-// would collide with the rest of the web-client bundle inside esbuild).
+// would collide with the rest of the website bundle inside esbuild).
 // If mangafire rotates their build, re-vendor this file from their chunks.
 `;
 
@@ -461,10 +459,9 @@ export async function validateCandidate(text, { fetchImpl = fetch } = {}) {
 
 /**
  * Fetch the live chunks, build the vendored module, verify it before writing,
- * write the three copies, rebuild the old web client bundle and verify the
- * written file once more.
+ * write the two copies and verify the written file once more.
  */
-export async function repair({ repo = REPO, log = () => {}, fetchImpl = fetch, rebuild = true } = {}) {
+export async function repair({ repo = REPO, log = () => {}, fetchImpl = fetch } = {}) {
   const sources = await fetchSignerSources({ fetchImpl, log });
   const built = buildVendored(sources.runtimeSource, sources.polyfillSource);
   log(`built candidate (runtime import ${built.runtimeImport}, exports ${built.exports.join(', ')})`);
@@ -480,14 +477,6 @@ export async function repair({ repo = REPO, log = () => {}, fetchImpl = fetch, r
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, built.text);
     log(`wrote ${rel} (${Buffer.byteLength(built.text)} bytes)`);
-  }
-
-  if (rebuild) {
-    const buildScript = path.join(repo, 'server/client/build.mjs');
-    if (fs.existsSync(buildScript)) {
-      log('rebuilding the old web client bundle ...');
-      execFileSync(process.execPath, [buildScript], { cwd: path.join(repo, 'server'), stdio: 'inherit' });
-    }
   }
 
   const final = await checkSigner(path.join(repo, TARGETS[0]), { fetchImpl });
@@ -544,7 +533,7 @@ async function main() {
       `mangafire-signer: repaired — now HTTP ${result.status}, build ${result.build ?? 'unknown'}, first title "${result.first}"`,
     );
     console.log(
-      `mangafire-signer: site build ${result.siteBuild ?? 'unknown'}; wrote ${result.files.join(', ')} and rebuilt the old web client bundle`,
+      `mangafire-signer: site build ${result.siteBuild ?? 'unknown'}; wrote ${result.files.join(', ')}`,
     );
   } catch (e) {
     console.error(`mangafire-signer: repair failed — ${e?.message ?? e}`);

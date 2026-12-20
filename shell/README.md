@@ -88,11 +88,7 @@ main jar's hash and the commit it was built from.
 
 The server travels inside that jar (`:composeApp:syncHanimeServer`), so the
 installed app carries this checkout's `server/` and its `.env` — including a
-server-side fix, which no client rebuild would otherwise deliver. What it does
-*not* regenerate is `server/public/index.html`, the built web client: that is
-`cd server && npm run build:client`, and the script warns when it is older than
-the sources it is built from (`server/test/web-client.test.mjs` fails on that
-drift, so the suite is the real guard).
+server-side fix, which no client rebuild would otherwise deliver.
 
 A Gradle build of this tree also needs a `local.properties` next to
 `settings.gradle.kts` — the runtime-config task declares it as an input, and
@@ -349,10 +345,8 @@ read, in order, from:
 
 1. `-PmalClientSecret=…` (the build's own word);
 2. `MAL_CLIENT_SECRET` in the environment;
-3. `local.properties` as `malClientSecret` — the key the Android build reads for
-   its own BuildConfig;
-4. the checkout's `.env`, the file `README-ANDROID-BUILD.md` names and the
-   repo's server reads for itself.
+3. `local.properties` as `malClientSecret`;
+4. the checkout's `.env`, which the repo's server reads for itself.
 
 Everything that task needs — the secret and the output directory — is read
 *before* it is registered, and its action closes over them as plain values. The
@@ -401,8 +395,8 @@ then keeps it: watching episode 3 of a finished series again is not unwatching
 it. A title that was only planned becomes watching, since opening an episode
 says more than the list did.
 
-These are the web client's own rules (`server/client/src/mal.js`), so one
-account reads the same whichever client watched the episode. A title MAL will
+An episode watched here lands on the account the same way whichever client
+played it. A title MAL will
 not describe — a blip on the read, or no answer for it at all — is still
 written, as a watched episode of a title being watched: the episode is never
 lost to a read that failed, and a number MAL does not know the total for
@@ -601,9 +595,8 @@ download or a swap that is still in flight exactly where it is), and
 `UpdaterEndToEndTest` 1/1 — a real
 HTTP server answering like the release API, a real download, a real swap by
 `cmd.exe`, with only two things stood in for: the server at the far end, and the
-launcher started at the end of it. (The
-phone's own `MangaSourceTest` is a JVM test of the android module and runs with
-`android/`'s suite, not here.)
+launcher started at the end of it. (Tests of the
+phone's Kotlin sources run in `shell-mobile/`'s build, not here.)
 
 ## Licensing — read this before you publish a build
 

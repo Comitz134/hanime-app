@@ -25,11 +25,11 @@ import java.util.regex.Pattern;
  * cinehd is a Next.js front end with no catalogue of its own: its pages are
  * rendered from TMDB's public API — search, trending, title details, seasons
  * and episodes all arrive as JSON with the key its own bundle carries — and
- * its player is an iframe onto a list of third-party doors (Max, Vidpro, V2,
- * Premium, 4K, Vidfast), each a URL template filled with the title's TMDB id
- * (and season/episode for a series). This is that shape, ported: one request
+ * its player is an iframe onto a list of third-party doors (Orion, Max, Vidpro,
+ * V2, Premium, 4K, Vidfast), each a URL template filled with the title's TMDB
+ * id (and season/episode for a series). This is that shape, ported: one request
  * for a search, one for a title, one for a season's episodes, all from TMDB,
- * and the six doors exactly as cinehd orders them.
+ * and the seven doors exactly as cinehd orders them.
  *
  * The *f-movies* route names stay: they are the API contract the web client,
  * the addon, the desktop window and this Java twin all speak, and a rename
@@ -221,6 +221,9 @@ final class Fmovies {
 
     /** The doors, in cinehd's own order, with its own URL formats. */
     private static final List<Door> SERVERS = List.of(
+            new Door("orion", "Orion",
+                    "https://player.cinehd.tw/embed/movie/{id}?autoplay=1",
+                    "https://player.cinehd.tw/embed/tv/{id}/{season}/{episode}?autoplay=1"),
             new Door("max", "Max",
                     "https://ythd.org/embed/{id}",
                     "https://ythd.org/embed/{id}/{season}-{episode}"),

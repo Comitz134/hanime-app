@@ -56,21 +56,6 @@ if [ ! -d "$tree/.git" ]; then
   exit 1
 fi
 
-# The server bundle carries `server/public/index.html`, the *built* web client —
-# and nothing in the Gradle build regenerates it (`cd server && npm run
-# build:client` does, and it also rewrites the phone's assets). A window whose
-# bundled web pages are older than the sources they come from is worth one line
-# of warning rather than a silent ship. `server/test/web-client.test.mjs` fails
-# on exactly this drift, so the suite is the guard; this is the reminder.
-client_src="$repo/server/client"
-if [ -f "$repo/server/public/index.html" ] && [ -d "$client_src" ]; then
-  newest_src="$(find "$client_src/src" "$client_src/styles" -type f -newer "$repo/server/public/index.html" -print -quit 2>/dev/null || true)"
-  if [ -n "$newest_src" ]; then
-    echo "install-desktop.sh: WARNING — server/public/index.html is older than $newest_src" >&2
-    echo "install-desktop.sh: WARNING — run (cd server && npm run build:client) so the bundled web client matches" >&2
-  fi
-fi
-
 # --- 1. the slice of upstream this fork owns ---------------------------------
 # sync.sh does the fetching; all this has to do is lay the current overrides
 # over the tree, which is what makes "edit, install" one command.

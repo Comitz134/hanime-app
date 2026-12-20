@@ -415,25 +415,3 @@ test('a dry run hands out both channel URLs', async () => {
   assert.notEqual(out.beta_url, out.stable_url, 'two channels, two URLs');
   assert.ok(!out.beta_url.includes('v1.1.0'), 'the beta URL must survive new releases');
 });
-
-test('the URL compiled into the app is the URL this script publishes to', () => {
-  // The two ends of the contract: build.gradle decides what the app asks,
-  // this script decides what exists. If they ever disagree, a device switched
-  // to beta queries a manifest nobody uploaded.
-  const gradle = path.resolve(import.meta.dirname, '../../android/app/build.gradle');
-  if (!fs.existsSync(gradle)) return; // server-only checkout
-  const src = fs.readFileSync(gradle, 'utf8');
-  const at = src.indexOf("'BETA_URL'");
-  assert.ok(at > 0, 'build.gradle no longer compiles a BETA_URL');
-  const literal = /\?:\s*'([^']+)'/.exec(src.slice(at));
-  assert.ok(literal, 'the BETA_URL default literal is missing');
-  assert.equal(
-    literal[1],
-    gh.betaManifestUrl({
-      serverUrl: 'https://github.com',
-      owner: 'Comitz134',
-      repo: 'hanime-app',
-    }),
-    'the app asks a different beta URL than publish-github.mjs refreshes',
-  );
-});

@@ -53,9 +53,9 @@ prefix before comparing versions (`releaseVersionTag` in the updater). The
 prerelease flag is a separate protection: `/releases/latest` is the phone's
 manifest URL, and it resolves by position, not by tag.
 
-**The phone app is `shell-mobile/`, and `android/` is retired.** The Kotlin
-fork is the one that ships; the WebView shell is frozen at 1.0.42 (see
-[`android/DEPRECATED.md`](android/DEPRECATED.md)). A phone release still takes
+**The phone app is `shell-mobile/`.** The old `android/` WebView app and the
+Flutter `mobile/` app are retired and removed; the Kotlin fork is the one that
+ships. A phone release still takes
 two publishes, and neither script is a release on its own: `publish-apk.mjs`
 writes the manifest this checkout's own server answers with
 (`/api/app/version`) and copies the APK into `server/data/apk/` — reachable from
@@ -71,14 +71,14 @@ bump `CURRENT_PROJECT_VERSION` and `MARKETING_VERSION` in
 `shell-mobile/overrides/iosApp/Configuration/Version.xcconfig`. The published
 build keeps the **shell's** package id and signing key (the fork's
 `build.gradle.kts` sets `app.hanime.shell` for the release variant), which is
-what makes `/releases/latest` the old app's upgrade path; desktop releases stay
+what makes `/releases/latest` the app's upgrade path; desktop releases stay
 prereleases so they never take that slot. The release key lives in
-`android/keystore.properties` (gitignored) and is handed to Gradle through the
-environment, so no password enters a tracked file:
+`keystore/keystore.properties` (gitignored, with `keystore/release.jks`) and is
+handed to Gradle through the environment, so no password enters a tracked file:
 
 ```bash
-ks=android/keystore.properties
-export NUVIO_RELEASE_STORE_FILE="$PWD/android/$(sed -n 's/^storeFile=//p' "$ks" | tr -d '\r')"
+ks=keystore/keystore.properties
+export NUVIO_RELEASE_STORE_FILE="$PWD/keystore/release.jks"
 export NUVIO_RELEASE_STORE_PASSWORD="$(sed -n 's/^storePassword=//p' "$ks" | tr -d '\r')"
 export NUVIO_RELEASE_KEY_ALIAS="$(sed -n 's/^keyAlias=//p' "$ks" | tr -d '\r')"
 export NUVIO_RELEASE_KEY_PASSWORD="$(sed -n 's/^keyPassword=//p' "$ks" | tr -d '\r')"
@@ -99,24 +99,26 @@ must name the version code just built.
 ## The films & series area speaks TMDB
 
 The `/api/fmovies/*` route family is the contract every client answers — the
-web bundle, the addon, the desktop window and `shell-mobile/…/Fmovies.java` — so the
+website, the addon, the desktop window and `shell-mobile/…/Fmovies.java` — so the
 prefix keeps its old name even though the source behind it is no longer
 f-movies.org. `server/src/fmovies.mjs` reads TMDB's public API (the key comes
 from `TMDB_API_KEY`, else the one cinehd.vc's own bundle ships) and offers
-cinehd's six doors — Max, Vidpro, V2, Premium, 4K, Vidfast — knocking on each
-so a dead one is a disabled button rather than a black frame.
+cinehd's seven doors — Orion, Max, Vidpro, V2, Premium, 4K, Vidfast — knocking
+on each on the website so a dead one is a disabled button rather than a black
+frame (the Cloudflare Worker does not probe; it returns every door as `ok:true`).
 
 **Which door the in-app player uses.** The app's own player cannot frame an
 embed — it needs a playlist URL — so that walk has its own order: **Vidpro**
 first (`IN_APP_FIRST` in `server/src/fmovies.mjs`), then cinehd's order behind
-it. **The films stream list offers nothing else**: the doors used to travel as
-`externalUrl` entries for the titles the resolver could not reach, and the
-reader asked for an app that never hands them a browser tab, so every entry is
-now `/play/films/…` — one per door that answered the knock
-(`Hanime · in-app · Vidfast`), each carrying `door=<label>`, and
-`/play/films/:type/:slug?door=` only *reorders* the walk: a door named and then
-unable to resolve falls through to the others, so a stale choice is slower, not
-broken.
+it. **The films stream list offers nothing else**: every entry is a loopback
+`/play/films/…?door=<label>` link. Node names them `Hanime · in-app` (no door)
+and `Hanime · in-app · <door>`; the phone names each one by its door label
+(`Orion`, `Max`, …, description `Films · In-app`) so Nuvio's picker shows the
+cinehd sources. Listing sources does no resolution; opening a link walks the
+doors, and `door=` only *reorders* the walk: a door named and then unable to
+resolve falls through to the others, so a stale choice is slower, not broken.
+The phone's `SekaiServer.filmStreams` lists those links and its `/play/films/`
+route resolves them lazily, so a tap is instant.
 
 Measured with the resolver on 2026-10-17, and the reason the preference is not
 arbitrary: Vidpro resolves in ~1.6 s and Vidfast in ~2 s; **Max and 4K never ask
@@ -129,29 +131,30 @@ ending in `.m3u8` (the resolver recognises a manifest **by content** —
 never media).
 
 **The phone and Node backends are in step.** `shell-mobile/…/Fmovies.java`
-reads TMDB and offers the same six cinehd doors with Vidpro first; its search
-response's `source` field names `TMDB`, as Node does. Only the retired `android/`
-app (frozen at 1.0.42) still scrapes f-movies.org; it is out of scope.
-`FmoviesTest` pins the TMDB/cinehd shape on the JVM.
+reads TMDB and offers the same seven cinehd doors with Orion first in the list
+and Vidpro first for in-app playback; its search response's `source` field names
+`TMDB`, as Node does. `Vixsrc.playlistIn` appends the `masterPlaylist.params`
+token/expires/asn query that vixsrc now requires. `FmoviesTest` and
+`PlaybackRouteTest` pin the TMDB/cinehd shape and door order on the JVM.
 
 
 ## Where things are
 
 | path | what it is |
 | --- | --- |
-| `server/` | the Node catalogue server and the web client (`client/` builds `public/index.html`) |
+| `server/` | the Node catalogue server and API (no bundled web client) |
 | `site/` | the public website: Cloudflare Worker backend + Sites manifest for the web client (see `site/README.md`) |
 | `shell/` | the desktop app: `overrides/` is this fork's slice of NuvioDesktop, `sync.sh` fetches upstream and applies it, `install-desktop.sh` installs the result |
 | `shell-mobile/` | the phone app: `overrides/` is this fork's slice of NuvioMobile (GPL-3.0, see its `NOTICE.md`), `sync.sh` fetches upstream and applies it, `install-mobile.sh` builds and installs on a phone |
-| `android/`, `mobile/` | the retired phone clients — `android/` is frozen at 1.0.42, see its `DEPRECATED.md` |
-| `server/src/fmovies.mjs` | the films & series area: TMDB for catalog, details and episodes, the six cinehd doors for playback — see the note below |
+| `keystore/` | gitignored release signing key and `keystore.properties` (moved from the retired `android/` tree) |
+| `accounts/` | Supabase account probe, SQL and the shared row payload module (`account-model.js`) |
+| `server/src/fmovies.mjs` | the films & series area: TMDB for catalog, details and episodes, the seven cinehd doors for playback — see the note below |
 | `server/scripts/publish-desktop.mjs` | builds, zips and publishes a desktop release (the window's update source) |
 | `server/scripts/publish-apk.mjs`, `publish-github.mjs` | the same for the phone app |
-| `server/scripts/mangafire-signer.mjs` | checks the vendored MangaFire signer and, when mangafire.to rotates its build key, re-vendors all copies and rebuilds the old web bundle (`--check` only tests, `--repair` forces) |
-| `docs/loading-surfaces/` | screenshots of every screen the client draws while it waits, taken from the client's own code (`node docs/loading-surfaces/build.mjs`) — see its README |
+| `server/scripts/mangafire-signer.mjs` | checks the vendored MangaFire signer and, when mangafire.to rotates its build key, re-vendors both copies (`--check` only tests, `--repair` forces) |
+| `.github/workflows/ci.yml` | GitHub Actions: server self-test + site worker syntax check, and phone JVM tests + debug APK build |
 | `tools/update-fixture.mjs` | a loopback stand-in for the release API and its downloads, for exercising the updater without publishing |
 | `tools/click-at.ps1` | clicks at a point measured from a window's own corner — how the update banner's button is pressed on a build that has no harness for it |
-| `README-ANDROID-BUILD.md` | the long-form build and release documentation |
 
 <!-- BEGIN brain.md -->
 ## Project Brain

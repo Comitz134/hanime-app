@@ -27,7 +27,7 @@
 # have — see NOTICE.md for what that means for shipping.
 #
 # Requires JDK 17 (`JAVA_HOME`), the Android SDK (`ANDROID_HOME`, or the path
-# this repo's android/local.properties already records) and adb (on PATH, or in
+# the build tree's local.properties records) and adb (on PATH, or in
 # `$ANDROID_HOME/platform-tools`).
 set -euo pipefail
 
@@ -70,9 +70,6 @@ fi
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 if [ -z "$sdk" ] && [ -f "$tree/local.properties" ]; then
   sdk="$(sed -n 's/^sdk\.dir=//p' "$tree/local.properties" | head -1 | sed 's/\\\\/\\/g; s|\\:|:|g')"
-fi
-if [ -z "$sdk" ] && [ -f "$repo/android/local.properties" ]; then
-  sdk="$(sed -n 's/^sdk\.dir=//p' "$repo/android/local.properties" | head -1)"
 fi
 if [ -z "$sdk" ] || [ ! -d "$sdk" ]; then
   echo "install-mobile.sh: no Android SDK found — set ANDROID_HOME" >&2

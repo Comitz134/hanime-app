@@ -1,7 +1,7 @@
 // env.mjs — the one file this server reads before any other.
 //
 // The MAL registration's secret lives in a gitignored `.env` as
-// MAL_CLIENT_SECRET (README-ANDROID-BUILD.md), and the token exchange adds it
+// MAL_CLIENT_SECRET (see shell-mobile/README.md), and the token exchange adds it
 // from the environment. Nothing used to *load* that file, so the exchange only
 // worked when the secret happened to be exported into the starting shell. Every
 // other start — this repo's own `npm start`, the window's bundled server —

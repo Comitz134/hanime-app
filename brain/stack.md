@@ -2,7 +2,7 @@
 slug: stack
 title: Tech stack
 role: tech-stack choices
-updated: "2026-12-20T01:38:39"
+updated: "2026-12-20T02:19:03"
 ---
 
 # Tech stack
@@ -16,14 +16,16 @@ updated: "2026-12-20T01:38:39"
 | Playlist extraction | parse the player page / drive a browser | borrow the machine's Chrome or Edge over CDP through Node's built-in WebSocket | the stream URL is signed by the player's JavaScript and exists only after it runs; CDP avoids a headless dependency |
 | Media delivery | hand the client the upstream URL / relay it | loopback HLS relay with the door's referer attached | upstream URLs are referer-bound and expire; the relay is the only stable URL a native player can hold |
 | Desktop app | keep `desktop/` / fork a finished client | fork NuvioDesktop as `shell/` (Kotlin + Compose, native mpv) | the purpose-built window was a viewer; the fork is a finished streaming app |
-| Phone app | Flutter `mobile/` / Java WebView `android/` / fork NuvioMobile | fork NuvioMobile as `shell-mobile/`, published as `app.hanime.shell` signed with the old shell's key | keeps the package id, so an installed 1.0.x shell updates in place instead of being reinstalled |
-| Films catalogue | f-movies.org scrape / TMDB | TMDB for catalog, details and episodes; cinehd's six doors for playback on Node, desktop, website and phone (`shell-mobile/.../Fmovies.java`) | TMDB is a documented API; the doors are the only place the playlists exist |
+| Phone app | fork NuvioMobile as `shell-mobile/` | Kotlin + Compose, published as `app.hanime.shell` signed with the old shell's key; old `android/` and `mobile/` apps were removed | keeps the package id, so an installed 1.0.x shell updates in place instead of being reinstalled |
+| Web client | old `server/public/` bundle / website only | `site/` on a Cloudflare Worker is the only web client; old bundle removed | one web front end to keep working; server/ stays API-only |
+| Films catalogue | f-movies.org scrape / TMDB | TMDB for catalog, details and episodes; cinehd's seven doors (Orion, Max, Vidpro, V2, Premium, 4K, Vidfast) on Node, desktop, website and phone (`shell-mobile/.../Fmovies.java`); stream lists are lazy `/play/films/…` links | TMDB is a documented API; the doors are the only place the playlists exist (see [[film-doors-seven-lazy-playback]]) |
 | Manga progress | boundary from one saved position / stored set of chapter numbers | the stored set, with the boundary only as the fallback for a title with no record | a boundary claims every chapter below the last one, including the ones a jumping reader never opened (see [[manga-read-record]]) |
 | Manga | mangafire.to | scraped through `server/src` and the app's own routes; the signer chunk is vendored and checked/repaired by `server/scripts/mangafire-signer.mjs` | the site is the catalogue; the reader keeps its position and its read record locally |
 | Anime tracking | MyAnimeList / AniList | both, each behind its own page | readers arrive with one or the other already populated |
 | Distribution | installer / self-update | GitHub releases: phone on `v<version>`, desktop as prereleases tagged `desktop-v<version>` | the two clients version independently and share one repository |
+| CI | local checks only / GitHub Actions | GitHub Actions workflow runs server tests + Worker syntax check and phone JVM tests + debug APK build on push/PR/manual | automatic tests and builds on GitHub (see [[old-clients-retired-ci-on-github]]) |
 | Font/UI glass, icons | - | upstream Nuvio conventions, kept in `overrides/` | diverging from upstream would make `sync.sh` a merge every time |
 
 ## Open items
 
-- No open stack item: the phone film backend (`shell-mobile/.../Fmovies.java`) and Node both read TMDB and offer the same six cinehd doors. Only the retired `android/` app (frozen at 1.0.42) still scrapes f-movies.org.
+- No open stack item: the phone film backend (`shell-mobile/.../Fmovies.java`) and Node both read TMDB and offer the same seven cinehd doors with Orion first. The old `android/`, `mobile/` and old web bundle are retired and removed.

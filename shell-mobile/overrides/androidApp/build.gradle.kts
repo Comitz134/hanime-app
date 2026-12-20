@@ -29,9 +29,9 @@ fun envOrLocalProperty(key: String): String? =
         ?: localProps.getProperty(key)?.trim()?.takeIf { it.isNotBlank() }
 
 // The signing identity this fork publishes with is the phone shell's own key
-// (`android/keystore/release.jks`), read from the environment first so a
-// publish run never needs a password written into a file. `local.properties`
-// still wins when it is the only place the paths exist.
+// (`keystore/release.jks` in the repository root), read from the environment
+// first so a publish run never needs a password written into a file.
+// `local.properties` still wins when it is the only place the paths exist.
 val releaseStoreFile = envOrLocalProperty("NUVIO_RELEASE_STORE_FILE")
 val releaseStorePassword = envOrLocalProperty("NUVIO_RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = envOrLocalProperty("NUVIO_RELEASE_KEY_ALIAS")
@@ -216,8 +216,8 @@ android {
     // org.json is real on a device but a stub in a unit test, so the tests
     // link the real implementation; the default-value option is what lets a
     // route that logs be tested at all, since `android.util.Log` is a stub
-    // too. Same two dependencies, and the same reason, as the phone shell's
-    // own tests (`android/app/build.gradle`).
+    // too. Same two dependencies, and the same reason, as the retired phone
+    // shell's tests used.
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
@@ -241,7 +241,7 @@ androidComponents {
     }
     // The published build is the successor to the WebView phone shell, not a
     // second app: it keeps that shell's package id and is signed with its key
-    // (`android/keystore/release.jks`), so an installed 1.0.x app updates into
+    // (`keystore/release.jks`), so an installed 1.0.x app updates into
     // this one in place instead of leaving a stale copy behind. Upstream's own
     // `com.nuvio.app` would collide with any installed Nuvio and could not
     // update the shell at all.

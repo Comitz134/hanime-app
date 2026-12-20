@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [website, cloudflare, sites, mangafire, anilist]
 created: "2026-12-18T04:20:08"
-updated: "2026-12-19T20:02:14"
+updated: "2026-12-20T02:18:34"
 ---
 
 <!-- compiled_truth -->
@@ -100,4 +100,16 @@ MangaFire's image CDN (mfcdn) answers only requests with `Referer: https://manga
   kind: decision
   summary: "Public home page is now a nuvio.tv-style page for phone, desktop and web at /, the web app moved to /home, and production is published and verified"
   source: "site/public/landing.css, site/public/js/landing.js, site/public/js/app.js, production deploy 2026-12-19"
+  affects: [website-on-cloudflare-worker]
+
+- time: 2026-12-20T02:18:34
+  kind: decision
+  summary: "Worker no longer probes film doors: returns all seven (Orion added) as ok:true because Cloudflare egress is refused; production deployed 2026-12-20"
+  source: 2026-12-20 Orion deploy
+  affects: [website-on-cloudflare-worker]
+
+- time: 2026-12-20T02:18:34
+  kind: decision
+  summary: "Old web client retired: server/public and server/client removed; site/ is the only web client"
+  source: 2026-12-20 retirement
   affects: [website-on-cloudflare-worker]

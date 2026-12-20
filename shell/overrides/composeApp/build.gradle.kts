@@ -521,10 +521,8 @@ val generatedHanimeServerResourcesDir = layout.buildDirectory.dir("generated/han
  *
  *   1. `-PmalClientSecret=…` — the build's own word, which wins over everything;
  *   2. the environment — how a CI job supplies it without a file;
- *   3. `local.properties` as `malClientSecret`, the same key the Android build
- *      reads for its own BuildConfig (see android/app/build.gradle);
- *   4. the checkout's `.env`, the file README-ANDROID-BUILD.md names and the one
- *      the repo's server reads for itself.
+ *   3. `local.properties` as `malClientSecret`;
+ *   4. the checkout's `.env`, which the repo's server reads for itself.
  *
  * Nothing here is required to *build* the app — the catalogue, the player and
  * the phone all work without MyAnimeList — so a missing secret is a warning

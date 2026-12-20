@@ -1,18 +1,17 @@
 // worker.js — the public website's backend.
 //
-// The web client (server/public/index.html) already is this project's app in
-// a browser: anime, manga, movies & series, the device library, the account
-// and MyAnimeList. It normally talks to the Node server on the same origin,
-// and the Node server cannot be deployed to Sites (no Node, no containers, no
-// browsers). This file answers, on a Cloudflare Worker, the routes that client
-// actually calls and nothing else:
+// The website (site/public/) is this project's app in a browser: anime, manga,
+// movies & series, the device library and the account. It normally talks to the
+// Node server on the same origin, and the Node server cannot be deployed to
+// Sites (no Node, no containers, no browsers). This file answers, on a
+// Cloudflare Worker, the routes that site calls and nothing else:
 //
 //   /api/anime/*        LunarX episode lists and embed players (the catalog
 //                       itself is read straight from AniList by the page:
 //                       AniList blocks Cloudflare Worker addresses, so the
 //                       /search, /:id and /:id/seasons handlers here stay as
 //                       an unused fallback and answer 502 while that lasts)
-//   /api/fmovies/*      TMDB catalog + the six cinehd doors
+//   /api/fmovies/*      TMDB catalog + the seven cinehd doors
 //   /api/manga/page     the mangafire image proxy (reader pages need a mangafire
 //                       Referer, and their CDN 403s Cloudflare Worker subrequests;
 //                       the client offers mangafire.to when it fails)
@@ -20,13 +19,13 @@
 //   /api/mal/v2/*       the MyAnimeList API pipe
 //
 // Everything else is static: the Worker hands non-/api requests to the assets
-// binding (env.ASSETS), which serves server/public. The routes the web client
-// no longer reaches — the 18+ area, the hanime account playlists, the crawl,
-// the browser-based in-app film resolver — answer empty or `unavailable`
-// instead of pretending to work; see the stub block near the bottom.
+// binding (env.ASSETS), which serves site/public. The routes the site does not
+// use — the 18+ area, the hanime account playlists, the crawl, the
+// browser-based in-app film resolver — answer empty or `unavailable` instead
+// of pretending to work; see the stub block near the bottom.
 //
 // Same shapes as the Node server by construction: the handlers below are
-// ports of server/src/anime.mjs and server/src/fmovies.mjs, and the web client
+// ports of server/src/anime.mjs and server/src/fmovies.mjs, and the website
 // cannot tell which backend answered. No npm dependencies.
 
 const BROWSER_UA =
@@ -421,9 +420,12 @@ const TMDB_API = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE = 'https://image.tmdb.org/t/p';
 const PUBLIC_TMDB_KEY = 'ef311eb0b9b07b9c73e9fb0a732cc150';
 const SEARCH_PAGE_SIZE = 20;
-const HEALTH_TIMEOUT_MS = 8_000;
 
+// Cinehd's doors, in its own order. The player is the visitor's browser, so
+// these are never probed here: a Cloudflare Worker is refused by several door
+// hosts (403/523/530) even when the same URL loads in the reader's iframe.
 const SERVERS = [
+  { id: 'orion', label: 'Orion', movie: 'https://player.cinehd.tw/embed/movie/{id}?autoplay=1', tv: 'https://player.cinehd.tw/embed/tv/{id}/{season}/{episode}?autoplay=1' },
   { id: 'max', label: 'Max', movie: 'https://ythd.org/embed/{id}', tv: 'https://ythd.org/embed/{id}/{season}-{episode}' },
   { id: 'vidpro', label: 'Vidpro', movie: 'https://vixsrc.to/movie/{id}', tv: 'https://vixsrc.to/tv/{id}/{season}/{episode}' },
   { id: 'v2', label: 'V2', movie: 'https://player2.vidplus.pro/embed/movie/{id}?autoplay=true', tv: 'https://player2.vidplus.pro/embed/tv/{id}/{season}/{episode}' },
@@ -437,7 +439,6 @@ const F_TTL = {
   catalog: 15 * 60_000,
   details: 6 * 3600_000,
   episodes: 6 * 3600_000,
-  health: 10 * 60_000,
 };
 
 function tmdbKey() {
@@ -599,34 +600,6 @@ async function handleFmoviesEpisodes(slug, url) {
   return json({ slug, season, data });
 }
 
-function health(url) {
-  return memo(`h:${url}`, F_TTL.health, async () => {
-    let res;
-    try {
-      res = await fetch(url, {
-        redirect: 'follow',
-        headers: { 'user-agent': BROWSER_UA, accept: 'text/html,application/xhtml+xml' },
-        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
-      });
-    } catch (e) {
-      return { ok: false, code: 'unreachable' };
-    }
-    try {
-      res.body?.cancel?.();
-    } catch (e) {
-      // nothing to release
-    }
-    if (!res.ok) return { ok: false, code: `http_${res.status}` };
-    const xfo = (res.headers.get('x-frame-options') ?? '').toLowerCase();
-    if (xfo.includes('deny') || xfo.includes('sameorigin')) {
-      return { ok: false, code: 'frames_refused' };
-    }
-    const ancestors = /frame-ancestors\s+([^;]+)/i.exec(res.headers.get('content-security-policy') ?? '');
-    if (ancestors && /'none'/i.test(ancestors[1])) return { ok: false, code: 'frames_refused' };
-    return { ok: true };
-  });
-}
-
 function requestTarget(type, slug, url) {
   const id = idFromSlug(slug);
   if (id === null) return null;
@@ -646,19 +619,20 @@ function doorUrl(server, target) {
 }
 
 function doorSource(server, target) {
-  const url = doorUrl(server, target);
-  return health(url).then((probe) => ({
+  return {
     label: server.label,
-    url,
-    ok: probe.ok,
-    note: probe.ok ? null : probe.code,
-  }));
+    url: doorUrl(server, target),
+    ok: true,
+    note: null,
+  };
 }
 
 async function handleFmoviesPlayer(type, slug, url) {
   const target = requestTarget(type, slug, url);
   if (!target) return json({ error: 'not_found', slug }, 404);
-  const sources = await Promise.all(SERVERS.map((s) => doorSource(s, target)));
+  // No Worker-side knock: the iframe loads straight from the visitor's browser,
+  // whose address the doors accept even when Cloudflare's egress is refused.
+  const sources = SERVERS.map((s) => doorSource(s, target));
   return json({ type, slug, id: target.id, season: target.season, episode: target.episode, sources });
 }
 

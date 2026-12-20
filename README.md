@@ -7,40 +7,36 @@ never to the site.
   authentication dance and serves a clean REST API plus an HLS relay.
   Fully working and verified against the live site. It also speaks the Stremio
   addon protocol (`server/src/addon.mjs`), which is what the desktop shell eats.
-- **`server/public/`** — a web client the server serves itself. Installable as a
-  PWA on a phone, so you can use the whole thing today without a toolchain.
-- **`site/`** — the public website: that same web client on Cloudflare Workers
+- **`site/`** — the public website: the web client on Cloudflare Workers
   (Freebuff Sites), with a Worker that answers the API routes it uses. See
   [`site/README.md`](site/README.md).
-- **`android/`** — the **retired** phone app (1.0.42): a Java WebView shell
-  around the same server, with a device library per area and an in-app player.
-  It is deprecated and unsupported; its successor is `shell-mobile/`, which
-  keeps its package id so an installed shell updates into it. See
-  [`android/DEPRECATED.md`](android/DEPRECATED.md).
 - **`desktop/`** — a Kotlin + Compose desktop window written for this project.
 - **`shell/`** — the full desktop app: a fork of **NuvioDesktop** (Kotlin +
   Compose, native mpv player) rewired to this catalogue. This is the one that
   looks and behaves like a finished streaming app; see
   [`shell/README.md`](shell/README.md) for how to build it and for the GPL-3.0
   obligations that come with that upstream.
-- **`shell-mobile/`** — the phone app, and the successor to `android/`: a fork
-  of **NuvioMobile** (Kotlin + Compose, native player) carrying this catalogue
-  in-process. Published as `app.hanime.shell` 2.0.0, signed with the shell's
-  key, so an installed 1.0.x app updates into it in place. See
+- **`shell-mobile/`** — the phone app: a fork of **NuvioMobile** (Kotlin +
+  Compose, native player) carrying this catalogue in-process. Published as
+  `app.hanime.shell`, signed with the shell's key. See
   [`shell-mobile/README.md`](shell-mobile/README.md) for the build and release
   commands, and [`shell-mobile/NOTICE.md`](shell-mobile/NOTICE.md) for the
   GPL-3.0 obligations that come with that upstream.
-- **`mobile/`** — a Flutter app that talks only to your proxy.
+
+The old `android/` WebView app, the Flutter `mobile/` app, the `server/public/`
+web bundle and the desktop `server/client/` bundle are retired and removed.
+`site/` is the only web client; `shell/` and `shell-mobile/` are the apps.
 
 ### Films play in the app, not in a browser tab
 
-The film area's upstream offers "servers" (vidcore, vidapi, embos) that are not
-streams at all — each one is a *player page*, and the stream URL exists only
-inside it: signed by their JavaScript, tied to their referer, different on every
-deployment. Two of the three doors currently answer 404 for titles they do not
-carry; the one that works only ever plays inside a web page.
+The film area's upstream is cinehd, which offers seven "doors" (Orion, Max,
+Vidpro, V2, Premium, 4K, Vidfast) that are not streams at all — each one is a
+*player page*, and the stream URL exists only inside it: signed by their
+JavaScript, tied to their referer, different on every deployment. Orion's
+embeds are `https://player.cinehd.tw/embed/movie/<tmdb>` and
+`https://player.cinehd.tw/embed/tv/<tmdb>/<season>/<episode>`.
 
-So the server resolves it the only way that keeps working: `src/browser.mjs`
+So the server resolves a door the only way that keeps working: `src/browser.mjs`
 borrows the machine's own Chrome/Edge for a few seconds, opens the door, and
 reads the master playlist off the wire over CDP (Node's built-in WebSocket, no
 dependencies). The playlist is then served through the same signed relay the
@@ -48,14 +44,17 @@ dependencies). The playlist is then served through the same signed relay the
 native player gets a plain HLS URL on loopback — no browser, no embed.
 
 ```
-GET /api/fmovies/movie/f1-911430/resolve   → where the bytes are (slow: boots a browser)
-GET /play/films/movie/f1-911430            → 302 into the relay, for a media player
+GET /api/fmovies/movie/<slug>/player?probe=0   → the door list, no health knocks
+GET /play/films/movie/<slug>?door=<label>      → 302 into the relay, for a media player
+GET /play/films/tv/<slug>?season=&episode=&door=
 ```
 
-The stream picker offers this as *Hanime · in-app* ahead of the embed doors,
-which stay behind it for titles the resolver cannot reach. Set `HANIME_BROWSER`
-to a Chrome/Edge binary if it lives somewhere unusual; without any browser the
-in-app entry is simply absent and playback behaves as before.
+The stream list returns in-app links for each door — `Hanime · in-app · Orion`
+on Node, and the bare door label (`Orion`, `Max`, …) on the phone — so listing
+sources is instant. The walk runs when the player opens the link: Vidpro first
+(`IN_APP_FIRST`), then the rest in cinehd's order, and the `door` parameter
+only reorders the walk — a dark door falls through to the others. Set
+`HANIME_BROWSER` to a Chrome/Edge binary if it lives somewhere unusual.
 
 ---
 
@@ -228,7 +227,9 @@ Endpoints:
 | `GET /api/playlists/debug`     | raw account payload, for inspecting a shape change   |
 | `GET /api/brands`              | studios with counts                                  |
 | `GET /relay?u=&s=`             | signed HLS relay (playlists, segments, keys)         |
-| `GET /`                        | web client                                           |
+| `GET /play/films/movie\|tv/:slug` | 302 into the relay for one film door (`?season=&episode=&door=`) |
+
+The server no longer serves a web page at `/`; `site/` is the web client.
 
 Relay links carry an HMAC-SHA256 tag over the encoded upstream URL, keyed with a
 random 32-byte secret generated per boot. A link cannot be edited into an
@@ -251,29 +252,11 @@ playlist the client sees.
 
 ---
 
-## Running the mobile app
+## Running the phone app
 
-```bash
-cd mobile
-flutter pub get
-flutter run --dart-define=API_BASE=http://10.0.2.2:8787
-```
-
-`API_BASE` defaults to `http://10.0.2.2:8787`, which is the Android emulator's
-alias for your host machine. On an iOS simulator use `http://127.0.0.1:8787`. On
-a physical device use your LAN address, and add that address to
-`android/app/src/main/res/xml/network_security_config.xml` — cleartext is
-allow-listed per host, not opened globally.
-
-There is no `android/` or `ios/` scaffolding in this tree. Generate it once:
-
-```bash
-cd mobile
-flutter create .
-```
-
-That fills in the platform folders without touching `lib/`, `pubspec.yaml`, or
-the manifest and network config already provided here.
+The phone app lives in `shell-mobile/` and runs the catalogue server in-process
+(no Node needed). See [`shell-mobile/README.md`](shell-mobile/README.md) for the
+build, install and release commands.
 
 ---
 
@@ -377,8 +360,8 @@ curl -s -X POST localhost:8787/api/public/crawl -H 'content-type: application/js
 
 `POST /api/public/crawl` answers `202` immediately and reports through the `GET`
 — a pass outlives any sensible request timeout. One pass at a time; two would
-race on the same index file. The **Scan more** button in the web client drives
-the same endpoint.
+race on the same index file. The **Scan more** button on the website drives the
+same endpoint.
 
 #### Search semantics
 
@@ -406,7 +389,7 @@ rather than pretending the index is deeper than it is.
 
 #### Where it shows up
 
-**Web client** — a *Public Playlists* section above the account one: its own
+**Website** — a *Public Playlists* section above the account one: its own
 search box (title, creator and content in one field), a live count of crawled
 playlists and titles, and a **Scan more** button that drives
 `POST /api/public/crawl` and polls until the pass finishes. Opening a playlist
@@ -414,10 +397,6 @@ shows its entries, its creator, and its tag and studio rollups as chips —
 clicking a chip searches for it, so one playlist becomes a way into the rest of
 the index. Videos that appear in public playlists grow an **In N public
 playlists** rail in the detail sheet.
-
-**Mobile** — the Playlists tab is split into **Public** and **Mine**. Public is
-the crawl and needs no account; Mine is the account screen with the cookie form.
-The detail screen carries the same *In N public playlists* rail.
 
 ---
 
@@ -444,8 +423,7 @@ lives at `server/.session.json` at mode `0600` and is gitignored.
 1. Log in on hanime.tv in a browser.
 2. DevTools → Network → any request to `auth.hanime.tv`.
 3. Copy that request's `Cookie` request header.
-4. Paste it into the **Mine** tab of the Playlists screen in the web client, or
-   send it directly:
+4. Send it directly to the server:
 
 ```bash
 curl -sX POST localhost:8787/api/session \
@@ -498,7 +476,7 @@ and returns `configured: false`-free results with no account at all.
 
 ## Two areas
 
-The client now carries two libraries behind one menu:
+The catalogue carries two libraries behind one menu:
 
 - **Anime** (normal) — search and browse through AniList, episode lists and
   the embed player through lunarx.to, both fetched by the server under
@@ -532,23 +510,22 @@ The client now carries two libraries behind one menu:
 - **18+ · hanime** — everything from hanime.tv, labelled in the menu and with
   an `18+` chip on the section itself.
 
-Opening a title in either area lands on the same detail page: the title and
-its facts in a header across the top, the player and the reading matter in
-two columns below (the episode list lives in the sidebar for anime), and
-recommendations underneath — the layout described in "Web client design"
-below, not a card floating over the page it came from.
+Opening a title in either area on the website lands on the same detail page:
+the title and its facts in a header across the top, the player and the reading
+matter in two columns below (the episode list lives in the sidebar for anime),
+and recommendations underneath — the layout described in "Website design"
+below.
 
-The Android shell answers `/api/anime/*` from Java (`Anime.java`) with the
-same routes and response shapes as the Node server — AniList for the catalog,
+The phone app answers `/api/anime/*` from Java (`Anime.java`) with the same
+routes and response shapes as the Node server — AniList for the catalog,
 LunarX for episodes and the player, same TTL cache, same origin spoofing — so
 the Anime view loads a shelf in the APK with no server running anywhere. The
-JVM tests (`AnimeTest`) stub both upstreams and pin the same contract the
-Node suite pins; everything else, both areas' detail pages included, works in
-the app because it is all client code.
+JVM tests (`AnimeTest` in `shell-mobile/`) stub both upstreams and pin the same
+contract the Node suite pins.
 
-## Web client design
+## Website design
 
-The web client's visual system is a clone of the layout and design language of
+The website's visual system is a clone of the layout and design language of
 [lunarx.to](https://lunarx.to/anime), rebuilt from measurements taken off the
 running page rather than from screenshots. The full extracted token sheet is in
 [recon/lunarx-tokens.md](recon/lunarx-tokens.md); the short version:
@@ -574,7 +551,7 @@ running page rather than from screenshots. The full extracted token sheet is in
 | Section header      | `flex items-center gap-2 mb-4` + `text-xl sm:text-2xl` | same |
 
 Tokens are declared as bare HSL triplets consumed through `hsl(var(--x))`, the
-same shape the reference uses, so the whole client re-themes by editing the
+same shape the reference uses, so the whole site re-themes by editing the
 `:root` block and nothing else.
 
 Reproduced behaviour: the fixed floating pill nav with its faded entrance and

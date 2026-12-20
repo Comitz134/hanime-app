@@ -25,8 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
- * manga, straight from mangafire.to — the phone's side of
- * `server/client/src/manga-api.js`, one endpoint per method of theirs.
+ * manga, straight from mangafire.to — the phone's side of the old web
+ * client's `manga-api.js`, one endpoint per method of theirs.
  *
  * Their API is open to any caller, but its listing calls are signed: a `vrf`
  * token minted from the path and its canonical query. The token comes from

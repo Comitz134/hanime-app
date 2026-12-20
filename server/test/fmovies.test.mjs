@@ -1,5 +1,5 @@
 // The films & series routes, with TMDB stubbed: the catalog, details, season
-// and credits JSON that cinehd.vc's own pages are built from, plus the six
+// and credits JSON that cinehd.vc's own pages are built from, plus the seven
 // doors its player offers — which the player route asks for themselves, to say
 // which ones answer. A door that went dark is a labelled button, not a black
 // frame.
@@ -261,9 +261,10 @@ test('a season the title does not have is a 404, not the first season', async ()
   assert.equal(res.json.error, 'season_not_found');
 });
 
-test('the player offers cinehd’s six doors, and says which ones answer', async () => {
+test('the player offers cinehd’s seven doors, and says which ones answer', async () => {
   clearCache();
   stubFetch([
+    ['player.cinehd.tw', () => probeResponse(200)],
     ['ythd.org', () => probeResponse(200)],
     // A door that is up but refuses to be framed is as black as a dead one.
     ['vixsrc.to', () => probeResponse(200, { 'X-Frame-Options': 'SAMEORIGIN' })],
@@ -277,8 +278,9 @@ test('the player offers cinehd’s six doors, and says which ones answer', async
   const movie = await call('/api/fmovies/movie/cavegirl-580175/player');
   assert.equal(movie.status, 200);
   assert.deepEqual(movie.json.sources.map((s) => s.label),
-    ['Max', 'Vidpro', 'V2', 'Premium', '4K', 'Vidfast']);
+    ['Orion', 'Max', 'Vidpro', 'V2', 'Premium', '4K', 'Vidfast']);
   assert.deepEqual(movie.json.sources.map((s) => s.url), [
+    'https://player.cinehd.tw/embed/movie/580175?autoplay=1',
     'https://ythd.org/embed/580175',
     'https://vixsrc.to/movie/580175',
     'https://player2.vidplus.pro/embed/movie/580175?autoplay=true',
@@ -286,18 +288,19 @@ test('the player offers cinehd’s six doors, and says which ones answer', async
     'https://player.videasy.to/movie/580175',
     'https://vidfast.vc/movie/580175?autoplay=true',
   ]);
-  assert.deepEqual(movie.json.sources.map((s) => s.ok), [true, false, false, false, false, true]);
+  assert.deepEqual(movie.json.sources.map((s) => s.ok), [true, true, false, false, false, false, true]);
   assert.deepEqual(movie.json.sources.map((s) => s.note),
-    [null, 'frames_refused', 'unreachable', 'http_522', 'frames_refused', null]);
+    [null, null, 'frames_refused', 'unreachable', 'http_522', 'frames_refused', null]);
 
   // The knock is a knock: no referer to a site this is not.
   const knock = fetchLog.find((f) => f.url.includes('ythd.org'));
   assert.equal(knock.opts.headers.referer, undefined);
 
   const tv = await call('/api/fmovies/tv/breaking-bad-1396/player?season=5&episode=16');
-  assert.equal(tv.json.sources[0].url, 'https://ythd.org/embed/1396/5-16');
-  assert.equal(tv.json.sources[1].url, 'https://vixsrc.to/tv/1396/5/16');
-  assert.equal(tv.json.sources[5].url, 'https://vidfast.vc/tv/1396/5/16?autoplay=true');
+  assert.equal(tv.json.sources[0].url, 'https://player.cinehd.tw/embed/tv/1396/5/16?autoplay=1');
+  assert.equal(tv.json.sources[1].url, 'https://ythd.org/embed/1396/5-16');
+  assert.equal(tv.json.sources[2].url, 'https://vixsrc.to/tv/1396/5/16');
+  assert.equal(tv.json.sources[6].url, 'https://vidfast.vc/tv/1396/5/16?autoplay=true');
 });
 
 test('the in-app walk leads with Vidpro, or with the door the reader named', () => {
@@ -306,7 +309,7 @@ test('the in-app walk leads with Vidpro, or with the door the reader named', () 
   // own order (its own test above pins that).
   assert.equal(inAppOrder()[0].id, 'vidpro');
   assert.deepEqual(inAppOrder().map((s) => s.id),
-    ['vidpro', 'max', 'v2', 'premium', '4k', 'vidfast']);
+    ['vidpro', 'orion', 'max', 'v2', 'premium', '4k', 'vidfast']);
 
   // A named door leads, by label or by id, whatever case it arrives in.
   assert.equal(inAppOrder('Vidfast')[0].id, 'vidfast');
@@ -316,13 +319,14 @@ test('the in-app walk leads with Vidpro, or with the door the reader named', () 
   // A name no door answers to is not an error: the default order stands, and
   // no door is lost or repeated either way.
   assert.deepEqual(inAppOrder('nonsense').map((s) => s.id), inAppOrder().map((s) => s.id));
-  assert.equal(new Set(inAppOrder('max').map((s) => s.id)).size, 6);
-  assert.equal(inAppOrder('max').length, 6);
+  assert.equal(new Set(inAppOrder('max').map((s) => s.id)).size, 7);
+  assert.equal(inAppOrder('max').length, 7);
 });
 
 test('a door’s health is cached: a second open does not knock again', async () => {
   clearCache();
   stubFetch([
+    ['player.cinehd.tw', () => probeResponse(200)],
     ['ythd.org', () => probeResponse(200)],
     ['vixsrc.to', () => probeResponse(200)],
     ['player2.vidplus.pro', () => probeResponse(200)],
@@ -333,7 +337,7 @@ test('a door’s health is cached: a second open does not knock again', async ()
 
   await call('/api/fmovies/tv/breaking-bad-1396/player?season=1&episode=1');
   const first = fetchLog.length;
-  assert.equal(first, 6);
+  assert.equal(first, 7);
 
   await call('/api/fmovies/tv/breaking-bad-1396/player?season=1&episode=1');
   assert.equal(fetchLog.length, first, 'the second open paid for the same knocks again');
