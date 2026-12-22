@@ -36,7 +36,7 @@ static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
 | `public/js/api.js` | AniList queries (browser), Worker calls for LunarX/fmovies, re-exports MangaFire v2 |
 | `public/js/ui.js`, `player.js` | cards, shelves, skeletons, toasts, modals, stream picker, full-screen embed player, reader |
 | `public/js/home.js`, `search.js`, `library.js`, `settings.js`, `anime.js`, `movies.js`, `manga.js` | page views |
-| `public/js/manga-api.js`, `mangafire-polyfill.js` | vendored MangaFire v2 client (the signer is checked and repaired by `server/scripts/mangafire-signer.mjs`) |
+| `public/js/manga-api.js`, `mangafire-polyfill.js`, `mangafire-signer-update.js` | MangaFire v2 client with the vendored signer; the browser keeps that signer current by itself: it reads the build manifest on `s.mfcdn.nl`, builds the live chunks into a new signer when the chunk changed or a call fails with a refusal a newer signer can mend, checks it against the API and keeps it in localStorage (`sekai.mf.signer.v1`). `server/scripts/mangafire-signer.mjs` is the repo-side twin for the bundled copies |
 | `public/js/manga-sources.js`, `cheerio.js` | Keiyoushi web-port sources: repository index, browser extension host, cookie jar, default-source preference, search/popular/title/chapter/page calls, cross-source lookup for MangaFire titles; `cheerio.js` is a vendored cheerio 1.0.0 browser bundle (MIT) for the extension host |
 
 ## Look

@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [website, cloudflare, sites, mangafire, anilist]
 created: "2026-12-18T04:20:08"
-updated: "2026-12-20T03:40:26"
+updated: "2026-12-22T01:20:12"
 ---
 
 <!-- compiled_truth -->
@@ -32,7 +32,7 @@ Sites cannot run Node servers, containers or browsers, so the Worker keeps only 
 ## Calls that moved to the browser
 
 - **Anime catalog**: AniList blocks Cloudflare Worker addresses ("You have been manually blocked"), so `site/public/js/api.js` calls `https://graphql.anilist.co` directly from the page (CORS-open; the visitor's own rate limit) for search, hero, details and seasons. Episode lists and the player stay on the Worker.
-- **Mangafire catalog**: MangaFire's v2 API is signed and its answers encrypted; the site signs and decrypts it itself with the vendored `mangafire-polyfill.js` chunk (`site/public/js/manga-api.js`), so no backend carries the catalog.
+- **Mangafire catalog**: MangaFire's v2 API is signed and its answers encrypted; the site signs and decrypts it itself with the vendored `mangafire-polyfill.js` chunk (`site/public/js/manga-api.js`), so no backend carries the catalog. The signer keeps itself current in the browser from the CDN build manifest (`site/public/js/mangafire-signer-update.js`; see [[mangafire-api-v2-encrypted]]), so a MangaFire key rotation no longer needs a site deploy.
 - **Keiyoushi web sources**: the browser runs Tsuyoushi bundles of Keiyoushi extensions (`site/public/js/manga-sources.js` + vendored cheerio); their HTTP calls cross the Worker through `/api/manga/proxy`, repository files through `/api/manga/file` and covers through `/api/manga/img`. See [[website-manga-sources]].
 - **SEKAI account**: `site/public/js/account.js` calls the Supabase auth and `sync_*` RPCs directly with the publishable key; row-level security scopes rows to the account.
 
@@ -136,4 +136,16 @@ MangaFire's image CDN (mfcdn) answers only requests with `Referer: https://manga
   kind: evidence
   summary: "LunarX API moved to api.lunarx.cz and refuses the old lunarx.to Origin; Worker header stays Origin-free and Referer now lunarx.lol (see [[lunarx-api-host-and-origin]])."
   source: 2026-12-20 LunarX update fix
+  affects: [website-on-cloudflare-worker]
+
+- time: 2026-12-22T01:20:11
+  kind: decision
+  summary: "Note that the website's MangaFire signer updates itself in the browser from the CDN manifest"
+  source: "site/public/js/mangafire-signer-update.js, 2026-12-22"
+  affects: [website-on-cloudflare-worker]
+
+- time: 2026-12-22T01:20:12
+  kind: note
+  summary: "The website's MangaFire signer now updates itself in the browser from the CDN build manifest; production and preview deployed and verified in Edge headless (fresh rebuild, retired-key 403 -> rebuild -> 200, next load no rebuild)."
+  source: "sites deploy mf-selfupdate-preview-20261222a / mf-selfupdate-prod-20261222a, Edge headless 2026-12-22"
   affects: [website-on-cloudflare-worker]

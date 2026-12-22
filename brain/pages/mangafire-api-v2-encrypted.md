@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [manga, mangafire, api, 404, signer]
 created: "2026-12-18T02:22:10"
-updated: "2026-12-22T00:51:14"
+updated: "2026-12-22T01:20:11"
 ---
 
 <!-- compiled_truth -->
@@ -47,7 +47,7 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
 - Phone (`MangaSigner.java`): the signer updates itself. `mangafire-polyfill.js` is served from `candidateFile()` -> `bundleFile()` (`mangafire-signer.js` in the app's files dir) -> the APK asset. On start a background thread calls `updateFromSite(false)` (10-minute throttle; it returns at once when the bundle's marker equals the live `__build`); a `key_retired` 403 in `Manga.get()` calls `updateFromSite(true)` and retries the signed request once. With `force` the throttle is skipped and the bundle is rebuilt even when its marker names the live build, because the refusal says the key stopped working, not the name. The update fetches the home page, reads `__build`, the `polyfill-*.js` URL and its runtime import, builds the bundle with the Java twin `buildVendored` of the Node script (inlines runtime and polyfill, patches the single anti-tamper probe, adds the marker), writes `mangafire-signer.next.js`, reloads the WebView, checks the candidate by signing `/titles/top` + HTTP GET + decode + `data`/`items`, then renames it to `mangafire-signer.js` and reloads. A candidate that fails is deleted and the previous bundle is loaded again. `Manga.Refusal` keeps the 403 body so `retired()` can see `key_retired`/`out of date`.
 - The start-up check is best effort: on a cold start the network can be not connected yet (`Software caused connection abort`), the check is skipped until the next call or a `key_retired`.
 - Swap test (2026-12-22, phone 52070e9f): a debug build (`com.nuviodebug.com`) carrying the old `dc817a63` signer with a `// site-build: dc817a63...` marker booted, logged `signer candidate built from site build a41e8de0... (370240 bytes); checking it` then `signer updated from the live site: build a41e8de0...`; `files/mangafire-signer.js` was 370242 bytes with the new marker and `/manga/title.json` returned 200; after a restart the log said `signer is current (site build a41e8de0...)` and the route still returned 200. A second run with a stored bundle that had a matching marker but the retired key: boot said `signer is current`, the first `/manga/title.json` got 403 `key_retired`, logged `signer retired upstream; updating it from mangafire.to`, rebuilt, verified and stored the bundle, and the same request returned 200 in 2.1 s; the next call returned 200 in 0.27 s with no second rebuild.
-- Website live route: a Worker route `/api/manga/signer.js` that built the signer from live chunks was tried and removed. Cloudflare Worker requests to `mangafire.to` (home page, `/api/v2`) answer openresty 404 whatever the headers (probed 2026-12-21 through the preview Worker); `s.mfcdn.nl` chunk files answer 200 from the Worker, but the hash-versioned chunk name cannot be read from the Worker. The website keeps the bundled polyfill and needs `mangafire-signer.mjs --repair` plus a deploy after a rotation.
+- Website self-update (2026-12-22): a Worker route `/api/manga/signer.js` was tried and removed — Cloudflare Worker requests to `mangafire.to` (home page, `/api/v2`) answer openresty 404 whatever the headers, and the home page sends no CORS header to browsers, so the chunk name cannot be read from there. The CDN build manifest `https://s.mfcdn.nl/build/mf24/manifest.json` does answer `access-control-allow-origin: *` (cache-bust it: `Cache-Control: max-age=14400`), names the signer chunk (`name: "polyfill"`, `file: assets/polyfill-<hash>.js`), and the chunks on `s.mfcdn.nl` are CORS-open too. `site/public/js/mangafire-signer-update.js` (twin of the script's `buildVendored`, held equal by a test) fetches the manifest, builds the module from the live chunks, imports it from a blob URL, checks it by signing and reading `/titles/top`, and stores it in `localStorage` (`sekai.mf.signer.v1`: `{build: <chunk file>, code, savedAt}`). `manga-api.js` loads that stored signer on start, asks the manifest for the current chunk at most once a minute per page, and swaps when the chunk differs; when a signed call fails in a way a newer signer can mend (401/403/404, `key_retired`/`out of date` body, signing or decoding failure) it runs one shared check-and-swap and retries the call once. The bundled `mangafire-polyfill.js` stays as the first-visit fallback; a fresh browser rebuilds once from the CDN and then uses its stored copy. `mangafire-signer.mjs --repair` plus a deploy is still the way to refresh the bundled copies in the repo (phone asset).
 
 
 ## Timeline
@@ -141,3 +141,15 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
   summary: "Production site deployed (mf-signer-revert-prod-20261222a, published true): /js/mangafire-polyfill.js serves the a41e8de0 build (371106 bytes, marker present, same hash as preview), /api/manga/signer.js returns 404, /js/manga-api.js has no signer route, home 200."
   source: "sites deploy + inspect, curl production 2026-12-22"
   affects: [mangafire-api-v2-encrypted]
+
+- time: 2026-12-22T01:19:59
+  kind: decision
+  summary: "Record the website's self-updating MangaFire signer (CDN manifest, browser-built bundle, stored in localStorage)"
+  source: "site/public/js/mangafire-signer-update.js, manga-api.js, Edge test 2026-12-22"
+  affects: [mangafire-api-v2-encrypted]
+
+- time: 2026-12-22T01:20:11
+  kind: evidence
+  summary: "Edge headless on preview and production: fresh profile rendered /manga/0m1q9 (120 chapters) and stored the rebuilt signer polyfill-mxwmvn0mCoA6Udqi.js (370150 bytes, marker, default export); with the retired dc817a63 signer in localStorage the first calls got 403 /titles/0m1q9 and /chapters, the page rebuilt and stored the live chunk, and the retry returned 200 with 120 chapters; the next load used the stored signer with no 403 and no rebuild. Server tests 229/229 (4 new for the site updater)."
+  source: "mf-selfupdate-edge.mjs (Edge headless CDP), preview + production 2026-12-22"
+  affects: [mangafire-api-v2-encrypted, website-on-cloudflare-worker]

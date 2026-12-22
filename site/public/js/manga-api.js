@@ -13,18 +13,34 @@
 // Both live in the signer chunk vendored beside this file
 // (mangafire-polyfill.js, their own polyfill-*.js for build mf24). It is
 // driven the way their client drives it:
-//   mfSigner.a  signRequest(config, getUri) -> config with signed `url`
-//   mfSigner.r  readProtectedBody(response)  -> { data: JSON }
+//   signer.a  signRequest(config, getUri) -> config with signed `url`
+//   signer.r  readProtectedBody(response)  -> { data: JSON }
 // No cookies, no expiry, no shared secret — the token is deterministic, so
 // the signer only has to run, not stay in sync with a session.
+//
+// The signer belongs to a site build and goes stale when mangafire.to ships a
+// new one (403 key_retired). The website repairs itself: it reads the build
+// manifest from their CDN, builds the current signer from the live chunks and
+// swaps it in when the chunk changed or a call fails in a way a newer signer
+// can mend (see checkForNewSigner).
 //
 // Requests go out as plain GETs with only the safelisted Accept header, so
 // the browser never has to send a CORS preflight at all.
 
 import mfSigner from './mangafire-polyfill.js';
+import {
+  buildVendored, fetchChunks, fetchManifestChunk, importBundle, isRetiredAnswer,
+  readStored, STORAGE_KEY, usableSigner, writeStored,
+} from './mangafire-signer-update.js';
 
-const signRequest = mfSigner.a;
-const readProtectedBody = mfSigner.r;
+/**
+ * The signer in use: it starts as the bundled copy; a copy kept in
+ * localStorage by an earlier self-update, or one built just now from the live
+ * chunks, replaces it. `signerBuild` is the polyfill chunk file the signer in
+ * use was built from ('' for the bundled copy, whose chunk is not recorded).
+ */
+let signer = usableSigner(mfSigner) ? mfSigner : null;
+let signerBuild = '';
 
 const ORIGIN = 'https://mangafire.to';
 const API_PATH = '/api/v2';
@@ -85,18 +101,141 @@ function absolute(signedUrl) {
   }
 }
 
+/** How often a page asks the CDN whether mangafire shipped a new signer chunk. */
+const REFRESH_CHECK_MS = 60_000;
+
+let lastSignerCheck = 0;
+let signerCheck = null;
+
+/** Use the signer kept in localStorage from an earlier self-update, when it still loads. */
+async function loadStoredSigner() {
+  try {
+    const kept = readStored(window.localStorage);
+    if (!kept) return;
+    const mod = await importBundle(kept.code);
+    if (usableSigner(mod)) {
+      signer = mod;
+      signerBuild = kept.build;
+    } else {
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
+  } catch (e) {
+    try { window.localStorage.removeItem(STORAGE_KEY); } catch (e2) { /* storage blocked */ }
+  }
+}
+
+const signerReady = loadStoredSigner();
+
 /**
- * GET one path of their API: sign, fetch the (possibly encrypted) body with a
- * deadline, and decrypt it when upstream says it is protected.
+ * Sign one tiny listing call with `s` and read the answer back: the round trip
+ * every catalogue call makes, so a candidate that passes can serve them all.
  */
-async function mfGet(path, params = {}) {
+async function probeSigner(s) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const signedCfg = await s.a({
+      url: '/titles/top',
+      method: 'get',
+      params: { page: 1, limit: 1 },
+      headers: { Accept: 'application/json' },
+      baseURL: API_PATH,
+    }, getUri);
+    const signedUrl = absolute(signedCfg && signedCfg.url);
+    if (!signedUrl) return false;
+    const res = await fetch(signedUrl, {
+      headers: { Accept: 'application/json' },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return false;
+    const body = await res.arrayBuffer();
+    const headers = {};
+    ['content-type', 'x-enc', 'x-build'].forEach((name) => {
+      const value = res.headers.get(name);
+      if (value !== null) headers[name] = value;
+    });
+    const protectedAnswer = headers['x-enc'] === '1'
+      || (headers['content-type'] || '').toLowerCase().includes('octet-stream');
+    let payload;
+    if (protectedAnswer) {
+      if (!headers['x-enc']) headers['x-enc'] = '1';
+      const decoded = await s.r({
+        data: body,
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+        config: {
+          ...(signedCfg || {}),
+          url: signedUrl,
+          method: 'get',
+          headers: { Accept: 'application/json' },
+          baseURL: API_PATH,
+          responseType: 'arraybuffer',
+        },
+      });
+      payload = decoded && decoded.data;
+    } else {
+      payload = JSON.parse(new TextDecoder().decode(body));
+    }
+    const items = payload && (payload.data ?? payload.items);
+    return items !== undefined && items !== null;
+  } catch (e) {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Ask the CDN's build manifest for the current signer chunk. When it is not the
+ * one in use, download the live chunks, build the vendored module, check it
+ * against the API, and swap it in (and keep it for the next visit). One run at
+ * a time; every caller shares its answer. Resolves true when the signer was
+ * replaced.
+ */
+function checkForNewSigner() {
+  if (signerCheck) return signerCheck;
+  signerCheck = (async () => {
+    try {
+      const m = await fetchManifestChunk();
+      if (signer && m.chunk === signerBuild) return false;
+      const { runtimeSource, polyfillSource } = await fetchChunks(m.url);
+      const { text } = buildVendored(runtimeSource, polyfillSource, m.chunk);
+      const mod = await importBundle(text);
+      if (!usableSigner(mod)) return false;
+      if (!(await probeSigner(mod))) return false;
+      signer = mod;
+      signerBuild = m.chunk;
+      try { writeStored(window.localStorage, { build: m.chunk, code: text }); } catch (e) { /* storage blocked */ }
+      console.info('[mf-signer] rebuilt the signer from the live site: ' + m.chunk);
+      return true;
+    } catch (e) {
+      return false;
+    } finally {
+      signerCheck = null;
+    }
+  })();
+  return signerCheck;
+}
+
+/** A failure another signer could mend is marked so mfGet asks once more. */
+function repairable(err) {
+  err.repairable = true;
+  return err;
+}
+
+/**
+ * One signer's attempt at a GET: sign, fetch the (possibly encrypted) body with
+ * a deadline, and decrypt it when upstream says it is protected.
+ */
+async function mfRequest(s, path, params = {}) {
   const q = clean(params);
 
   let signedUrl = '';
   let signedCfg = null;
-  if (typeof signRequest === 'function') {
+  if (s && typeof s.a === 'function') {
     try {
-      signedCfg = await signRequest({
+      signedCfg = await s.a({
         url: path,
         method: 'get',
         params: q,
@@ -121,7 +260,17 @@ async function mfGet(path, params = {}) {
       headers: { Accept: 'application/json' },
       signal: ctrl.signal,
     });
-    if (!res.ok) throw new Error(`status ${res.status}`);
+    if (!res.ok) {
+      // The body tells a retired key apart from any other refusal.
+      let detail = '';
+      try { detail = new TextDecoder().decode(await res.arrayBuffer()).slice(0, 400); } catch (e) { /* no body */ }
+      const err = new Error(`status ${res.status}`);
+      // 401/403/404 and the out-of-date refusal are what a newer signer may mend.
+      if (res.status === 401 || res.status === 403 || res.status === 404 || isRetiredAnswer(detail)) {
+        err.repairable = true;
+      }
+      throw err;
+    }
     const body = await res.arrayBuffer();
     const headers = {};
     ['content-type', 'x-enc', 'x-build'].forEach((name) => {
@@ -131,33 +280,73 @@ async function mfGet(path, params = {}) {
     const protectedAnswer = headers['x-enc'] === '1'
       || (headers['content-type'] || '').toLowerCase().includes('octet-stream');
     if (protectedAnswer) {
-      if (typeof readProtectedBody !== 'function') throw new Error('no decoder for the encrypted answer');
+      if (!s || typeof s.r !== 'function') throw repairable(new Error('no decoder for the encrypted answer'));
       // Their CORS does not expose X-Enc (only Content-Type is visible across
       // origins), and readProtectedBody checks that header to decide whether
       // the body is protected. Content-Type already told us it is — say so.
       if (!headers['x-enc']) headers['x-enc'] = '1';
-      const decoded = await readProtectedBody({
-        data: body,
-        status: res.status,
-        statusText: res.statusText,
-        headers,
-        config: {
-          ...(signedCfg || {}),
-          url: signedUrl || url,
-          method: 'get',
-          headers: { Accept: 'application/json' },
-          baseURL: API_PATH,
-          responseType: 'arraybuffer',
-        },
-      });
+      let decoded;
+      try {
+        decoded = await s.r({
+          data: body,
+          status: res.status,
+          statusText: res.statusText,
+          headers,
+          config: {
+            ...(signedCfg || {}),
+            url: signedUrl || url,
+            method: 'get',
+            headers: { Accept: 'application/json' },
+            baseURL: API_PATH,
+            responseType: 'arraybuffer',
+          },
+        });
+      } catch (e) {
+        throw repairable(new Error('could not read the encrypted answer'));
+      }
       if (!decoded || decoded.data === undefined || decoded.data === null) {
-        throw new Error('empty decrypted answer');
+        throw repairable(new Error('empty decrypted answer'));
       }
       return decoded.data;
     }
-    return JSON.parse(new TextDecoder().decode(body));
+    try {
+      return JSON.parse(new TextDecoder().decode(body));
+    } catch (e) {
+      throw repairable(new Error('could not read the answer'));
+    }
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * GET one path of their API: sign, fetch the (possibly encrypted) body with a
+ * deadline, and decrypt it when upstream says it is protected.
+ *
+ * The signer is checked against the CDN's build manifest now and then, so a
+ * new site build is picked up before it causes errors; a request that fails in
+ * a way a newer signer can mend forces one check-and-swap and is asked once
+ * more with the new signer.
+ */
+async function mfGet(path, params = {}) {
+  await signerReady;
+  if (Date.now() - lastSignerCheck >= REFRESH_CHECK_MS) {
+    lastSignerCheck = Date.now();
+    void checkForNewSigner();
+  }
+  let retried = false;
+  for (;;) {
+    const used = signer;
+    try {
+      return await mfRequest(used, path, params);
+    } catch (e) {
+      if (retried || !e || !e.repairable) throw e;
+      // A refusal the signer may be the cause of: one check-and-swap (shared
+      // with any check already running), then ask once more with the new signer.
+      if (signer === used) await checkForNewSigner();
+      if (signer === used) throw e;
+      retried = true;
+    }
   }
 }
 

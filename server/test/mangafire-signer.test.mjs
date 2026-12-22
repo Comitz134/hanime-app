@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   parseHome,
@@ -12,6 +13,21 @@ import {
   repair,
   TARGETS,
 } from '../scripts/mangafire-signer.mjs';
+
+// The website's browser-side updater is an ES module with no package.json
+// beside it, so it is loaded as module text — the same text a browser gets.
+const SITE_UPDATER_FILE = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  'site',
+  'public',
+  'js',
+  'mangafire-signer-update.js',
+);
+const siteUpdater = await import(
+  'data:text/javascript;base64,' + Buffer.from(fs.readFileSync(SITE_UPDATER_FILE, 'utf8')).toString('base64')
+);
 
 const HOME_HTML = `<html><head>
 <script>window.__build = "dc817a63021a0976bdd4fc81ad7d45ac";</script>
@@ -103,8 +119,7 @@ test('checkSigner loads a module, signs a request, decodes the answer, and repor
   }
 });
 
-test('repair re-vendors from mocked chunks and writes both copies', async () => {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-repair-test-'));
+test('repair re-vendors from mocked chunks and writes both copies', async () => {  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-repair-test-'));
   try {
     const logs = [];
     const fetchImpl = async (url) => {
@@ -133,4 +148,104 @@ test('repair re-vendors from mocked chunks and writes both copies', async () => 
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }
+});
+
+const MANIFEST_FIXTURE = {
+  '_polyfill-mxwmvn0mCoA6Udqi.js': {
+    file: 'assets/polyfill-mxwmvn0mCoA6Udqi.js',
+    name: 'polyfill',
+    imports: ['_rolldown-runtime-mxwmvn0mDilRcmsr.js'],
+  },
+  '_rolldown-runtime-mxwmvn0mDilRcmsr.js': {
+    file: 'assets/rolldown-runtime-mxwmvn0mDilRcmsr.js',
+    name: 'rolldown-runtime',
+  },
+  'ts/main.tsx': { file: 'assets/main-abc.js', name: 'main', isEntry: true },
+};
+
+test('the site updater builds the same module as the script and the module loads', async () => {
+  const built = siteUpdater.buildVendored(RUNTIME_FIXTURE, POLYFILL_FIXTURE, 'polyfill-abc123.js');
+  const fromScript = buildVendored(RUNTIME_FIXTURE, POLYFILL_FIXTURE, 'polyfill-abc123.js');
+  const codeOf = (text) => text.slice(text.indexOf('const mfMod = '));
+  assert.equal(codeOf(built.text), codeOf(fromScript.text), 'the browser transform drifted from the script');
+  assert.ok(built.text.includes('// site-build: polyfill-abc123.js\n'));
+  assert.ok(!/^\s*import\s/m.test(built.text), 'an import survived inlining');
+  assert.deepEqual(built.exports, ['a', 'r', 'n']);
+
+  const mod = await import('data:text/javascript;base64,' + Buffer.from(built.text).toString('base64'));
+  assert.equal(typeof mod.default.a, 'function');
+  assert.equal(typeof mod.default.r, 'function');
+  assert.deepEqual(mod.default.r({}), { data: { data: [{ title: 'Fixture Manga' }] } });
+
+  const noProbe = POLYFILL_FIXTURE.replace(/const e=0;try\{e=1\}/, 'const e=0;');
+  assert.throws(() => siteUpdater.buildVendored(RUNTIME_FIXTURE, noProbe), /anti-tamper probe/);
+});
+
+test('findPolyfill reads the signer chunk from the build manifest', () => {
+  assert.deepEqual(siteUpdater.findPolyfill(MANIFEST_FIXTURE), {
+    chunk: 'polyfill-mxwmvn0mCoA6Udqi.js',
+    url: 'https://s.mfcdn.nl/build/mf24/assets/polyfill-mxwmvn0mCoA6Udqi.js',
+  });
+  // No `name` on the entry: the file name itself is enough.
+  assert.equal(
+    siteUpdater.findPolyfill({ 'x/polyfill-abc.js': { file: 'assets/polyfill-abc.js' } }).chunk,
+    'polyfill-abc.js',
+  );
+  assert.throws(() => siteUpdater.findPolyfill({ main: { file: 'assets/main-1.js' } }), /no polyfill chunk/);
+  assert.throws(
+    () => siteUpdater.findPolyfill({ p: { name: 'polyfill', file: 'assets/sign.js' } }),
+    /unexpected signer chunk/,
+  );
+  assert.throws(() => siteUpdater.findPolyfill(null), /no polyfill chunk/);
+});
+
+test('fetchManifestChunk and fetchChunks read the manifest and both chunks', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (url.startsWith(siteUpdater.MANIFEST_URL)) return new Response(JSON.stringify(MANIFEST_FIXTURE), { status: 200 });
+    if (url.endsWith('/assets/polyfill-mxwmvn0mCoA6Udqi.js')) return new Response(POLYFILL_FIXTURE, { status: 200 });
+    if (url.includes('/assets/rolldown-runtime-')) return new Response(RUNTIME_FIXTURE, { status: 200 });
+    return new Response('not found', { status: 404 });
+  };
+  const m = await siteUpdater.fetchManifestChunk(fetchImpl);
+  assert.equal(m.chunk, 'polyfill-mxwmvn0mCoA6Udqi.js');
+  assert.match(calls[0].url, /^https:\/\/s\.mfcdn\.nl\/build\/mf24\/manifest\.json\?t=\d+$/);
+  assert.equal(calls[0].init.cache, 'no-store');
+  const chunks = await siteUpdater.fetchChunks(m.url, fetchImpl);
+  assert.equal(chunks.polyfillSource, POLYFILL_FIXTURE);
+  assert.equal(chunks.runtimeSource, RUNTIME_FIXTURE);
+  assert.equal(
+    chunks.runtimeUrl,
+    'https://s.mfcdn.nl/build/mf24/assets/rolldown-runtime-mxtslxy4DilRcmsr.js',
+  );
+  await assert.rejects(
+    siteUpdater.fetchChunks('https://s.mfcdn.nl/build/mf24/assets/polyfill-missing.js', fetchImpl),
+    /HTTP 404/,
+  );
+});
+
+test('isRetiredAnswer and the stored-signer helpers', () => {
+  assert.equal(siteUpdater.isRetiredAnswer('{"message":"This page is out of date. Reload it.","code":"key_retired"}'), true);
+  assert.equal(siteUpdater.isRetiredAnswer('{"message":"Missing token."}'), false);
+  assert.equal(siteUpdater.isRetiredAnswer(''), false);
+
+  const mem = new Map();
+  const storage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k),
+  };
+  assert.equal(siteUpdater.readStored(storage), null);
+  assert.equal(siteUpdater.writeStored(storage, { build: 'polyfill-mxwmvn0mCoA6Udqi.js', code: 'export default {};' }), true);
+  assert.deepEqual(siteUpdater.readStored(storage), { build: 'polyfill-mxwmvn0mCoA6Udqi.js', code: 'export default {};' });
+  mem.set(siteUpdater.STORAGE_KEY, '{not json');
+  assert.equal(siteUpdater.readStored(storage), null);
+  mem.set(siteUpdater.STORAGE_KEY, JSON.stringify({ build: 'other.js', code: 'x' }));
+  assert.equal(siteUpdater.readStored(storage), null);
+  const full = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); } };
+  assert.equal(siteUpdater.writeStored(full, { build: 'polyfill-a.js', code: 'x' }), false);
+  assert.equal(siteUpdater.usableSigner({ a() {}, r() {} }), true);
+  assert.equal(siteUpdater.usableSigner({ a() {} }), false);
+  assert.equal(siteUpdater.usableSigner(null), false);
 });
