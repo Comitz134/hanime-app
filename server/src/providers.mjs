@@ -18,7 +18,7 @@
 // the 18+ catalogue) found only flixcloud, so the register has one entry today;
 // the survey is recorded in _mf/providers.json and _mf/providers2.json.
 
-import { isFlixcloudEmbed, resolveStream, subtitleTracks, FLIX_REFERER } from './flixcloud.mjs';
+import { isFlixcloudEmbed, resolveStream, subtitleTracks, flixReferer } from './flixcloud.mjs';
 
 const PROVIDERS = [
   {
@@ -27,7 +27,8 @@ const PROVIDERS = [
     // page is something this server has no reader for, so it must not count as
     // resolvable just because the domain matches.
     matches: isFlixcloudEmbed,
-    referer: FLIX_REFERER,
+    // Read on each use: the referer follows config/endpoints.json.
+    get referer() { return flixReferer(); },
     resolve: resolveStream,
     subtitles: subtitleTracks,
   },

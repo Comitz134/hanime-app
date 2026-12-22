@@ -1,0 +1,58 @@
+{
+  "updated": "2026-12-22",
+  "lunarx": {
+    "api": "https://api.lunarx.cz",
+    "referer": "https://lunarx.lol/"
+  },
+  "flixcloud": {
+    "origin": "https://flixcloud.cc",
+    "referer": "https://flixcloud.cc/"
+  },
+  "vixsrc": {
+    "origin": "https://vixsrc.to"
+  },
+  "filmDoors": [
+    {
+      "id": "orion",
+      "label": "Orion",
+      "movie": "https://player.cinehd.tw/embed/movie/{id}?autoplay=1",
+      "tv": "https://player.cinehd.tw/embed/tv/{id}/{season}/{episode}?autoplay=1"
+    },
+    {
+      "id": "max",
+      "label": "Max",
+      "movie": "https://ythd.org/embed/{id}",
+      "tv": "https://ythd.org/embed/{id}/{season}-{episode}"
+    },
+    {
+      "id": "vidpro",
+      "label": "Vidpro",
+      "movie": "https://vixsrc.to/movie/{id}",
+      "tv": "https://vixsrc.to/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "v2",
+      "label": "V2",
+      "movie": "https://player2.vidplus.pro/embed/movie/{id}?autoplay=true",
+      "tv": "https://player2.vidplus.pro/embed/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "premium",
+      "label": "Premium",
+      "movie": "https://player.vidplus.pro/embed/movie/{id}?autoplay=true&download=true",
+      "tv": "https://player.vidplus.pro/embed/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "4k",
+      "label": "4K",
+      "movie": "https://player.videasy.to/movie/{id}",
+      "tv": "https://player.videasy.to/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "vidfast",
+      "label": "Vidfast",
+      "movie": "https://vidfast.vc/movie/{id}?autoplay=true",
+      "tv": "https://vidfast.vc/tv/{id}/{season}/{episode}?autoplay=true"
+    }
+  ]
+}

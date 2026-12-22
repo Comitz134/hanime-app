@@ -21,6 +21,13 @@ import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
  */
 class NuvioApplication : Application(), SingletonImageLoader.Factory {
 
+    override fun onCreate() {
+        super.onCreate()
+        // New-chapter alerts for the manga shelf: one periodic request, kept
+        // across launches. The shell's boot pass covers the first run.
+        runCatching { com.nuvio.app.features.manga.ShelfAlertsWorker.schedule(this) }
+    }
+
     override fun newImageLoader(context: android.content.Context): ImageLoader {
         return ImageLoader.Builder(context)
             // No fade per poster: a fast scroll starts 4-8 loads at once, and each

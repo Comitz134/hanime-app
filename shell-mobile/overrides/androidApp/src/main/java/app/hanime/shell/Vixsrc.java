@@ -39,9 +39,18 @@ final class Vixsrc {
 
     private static final String TAG = "ShellDoors";
 
-    private static final String BASE = "https://vixsrc.to";
+    /**
+     * vixsrc's origin, and the referer its CDN insists on, come from
+     * config/endpoints.json (Endpoints): a host move is a data edit.
+     */
+    private static String base() {
+        return Endpoints.vixsrcOrigin();
+    }
+
     /** The referer its CDN insists on, for the playlist and every segment. */
-    static final String REFERER = BASE + "/";
+    static String referer() {
+        return Endpoints.vixsrcReferer();
+    }
 
     private static final String USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
@@ -56,8 +65,9 @@ final class Vixsrc {
     private static final Pattern MASTER_URL = Pattern.compile("url:\\s*'([^']+)'");
 
     /** The same URL where it appears inside `window.streams`. */
-    private static final Pattern PLAYLIST_URL =
-            Pattern.compile("(https://vixsrc\\.to/playlist/\\d+\\?[^\"'\\s<]*)");
+    private static Pattern playlistUrl() {
+        return Pattern.compile("(" + Pattern.quote(base()) + "/playlist/\\d+\\?[^\"'\\s<]*)");
+    }
 
     /** Just the id, for a page that writes the URL in pieces. */
     private static final Pattern PLAYLIST_ID = Pattern.compile("playlist/(\\d+)");
@@ -75,7 +85,10 @@ final class Vixsrc {
         try {
             URL parsed = new URL(doorUrl);
             String host = parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(java.util.Locale.ROOT);
-            return (host.equals("vixsrc.to") || host.endsWith(".vixsrc.to"))
+            String configured = Endpoints.hostOf(base());
+            boolean ours = (configured != null && (host.equals(configured) || host.endsWith("." + configured)))
+                    || host.equals("vixsrc.to") || host.endsWith(".vixsrc.to");
+            return ours
                     && DOOR_PATH.matcher(parsed.getPath() == null ? "" : parsed.getPath()).matches();
         } catch (Exception e) {
             return false;
@@ -98,7 +111,8 @@ final class Vixsrc {
             String season = path.group(3) == null ? "1" : path.group(3);
             String episode = path.group(4) == null ? "1" : path.group(4);
 
-            String api = BASE + "/api/" + kind + "/" + id
+            String origin = base();
+            String api = origin + "/api/" + kind + "/" + id
                     + ("tv".equals(kind) ? "/" + season + "/" + episode : "");
             String src = new JSONObject(get(api)).optString("src", "");
             if (src.isEmpty()) {
@@ -106,13 +120,13 @@ final class Vixsrc {
                 return null;
             }
 
-            String embed = src.startsWith("http") ? src : BASE + (src.startsWith("/") ? src : "/" + src);
+            String embed = src.startsWith("http") ? src : origin + (src.startsWith("/") ? src : "/" + src);
             String playlist = playlistIn(get(embed));
             if (playlist == null) {
                 Log.i(TAG, "vixsrc: no playlist in " + embed);
                 return null;
             }
-            return new Doors.Found(playlist, REFERER);
+            return new Doors.Found(playlist, referer());
         } catch (Exception e) {
             Log.i(TAG, "vixsrc: " + doorUrl + " -> " + e);
             return null;
@@ -149,11 +163,11 @@ final class Vixsrc {
             if (url.contains("/playlist/")) return absolutize(withParams(url, flat));
         }
 
-        Matcher full = PLAYLIST_URL.matcher(flat);
+        Matcher full = playlistUrl().matcher(flat);
         if (full.find()) return full.group(1);
 
         Matcher id = PLAYLIST_ID.matcher(flat);
-        if (id.find()) return BASE + "/playlist/" + id.group(1) + "?b=1";
+        if (id.find()) return base() + "/playlist/" + id.group(1) + "?b=1";
         return null;
     }
 
@@ -175,7 +189,7 @@ final class Vixsrc {
 
     private static String absolutize(String url) {
         if (url.startsWith("http")) return url;
-        return BASE + (url.startsWith("/") ? url : "/" + url);
+        return base() + (url.startsWith("/") ? url : "/" + url);
     }
 
     private static String get(String url) throws Exception {
@@ -184,7 +198,7 @@ final class Vixsrc {
         conn.setReadTimeout(TIMEOUT_MS);
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("user-agent", USER_AGENT);
-        conn.setRequestProperty("referer", REFERER);
+        conn.setRequestProperty("referer", referer());
         conn.setRequestProperty("accept", "*/*");
         try {
             int code = conn.getResponseCode();

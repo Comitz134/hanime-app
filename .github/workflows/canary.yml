@@ -1,0 +1,30 @@
+name: Live canary
+
+# Asks the upstreams the app depends on whether they still answer: the remote
+# endpoint config, the MangaFire signer, LunarX's episode list and embeds, and
+# the flixcloud and vixsrc origins. A red run here means a source changed
+# before a user found out — run it by hand from the Actions tab any time.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    name: Check the live sources
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run the live canary
+        working-directory: server
+        run: npm run canary

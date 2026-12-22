@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [films, cinehd, phone, website]
 created: "2026-12-20T02:18:34"
-updated: "2026-12-20T02:18:34"
+updated: "2026-12-22T02:32:46"
 ---
 
 <!-- compiled_truth -->
@@ -29,4 +29,10 @@ Films and series use cinehd's seven doors in cinehd's order: **Orion, Max, Vidpr
   kind: decision
   summary: "Seven cinehd doors with Orion first; stream lists stay lazy; Worker does not probe; vixsrc needs params"
   source: 2026-12-20 films/Orion/lazy phone work
+  affects: [film-doors-seven-lazy-playback]
+
+- time: 2026-12-22T02:32:46
+  kind: decision
+  summary: "Film doors and hosts now come from config/endpoints.json (endpoints-remote-config); resolved doors are play-checked and the last good provider leads (play-check-and-last-good-provider)"
+  source: "2026-12-22 follow-up items, commit pending"
   affects: [film-doors-seven-lazy-playback]

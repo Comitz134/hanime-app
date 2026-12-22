@@ -25,8 +25,15 @@
 // the relay has to carry between requests is the playlist key from step 4.
 
 import crypto from 'node:crypto';
+import { endpoints } from './endpoints.mjs';
 
-export const FLIX_REFERER = 'https://flixcloud.cc/';
+/**
+ * The referer their embed and token endpoints expect. Read on every use from
+ * config/endpoints.json (see endpoints.mjs), so a host move is a file edit.
+ */
+export function flixReferer() {
+  return endpoints().flixcloud.referer;
+}
 export const FLIX_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -49,15 +56,28 @@ const sha256hex = (value) => crypto.createHash('sha256').update(value).digest('h
 export function isFlixcloudEmbed(url) {
   try {
     const parsed = new URL(url);
-    return /(^|\.)flixcloud\.(cc|to|com)$/.test(parsed.hostname) && /^\/e\/[A-Za-z0-9_-]+$/.test(parsed.pathname);
+    return isFlixcloudHost(parsed.hostname) && /^\/e\/[A-Za-z0-9_-]+$/.test(parsed.pathname);
   } catch {
     return false;
   }
 }
 
+/** Their host: the configured origin's, or one they have used before. */
+function isFlixcloudHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  let configured = '';
+  try {
+    configured = new URL(endpoints().flixcloud.origin).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    // A broken origin falls through to the hosts they have used.
+  }
+  if (configured && (host === configured || host.endsWith(`.${configured}`))) return true;
+  return /(^|\.)flixcloud\.(cc|to|com)$/.test(host);
+}
+
 async function get(url) {
   return fetch(url, {
-    headers: { 'user-agent': FLIX_UA, referer: FLIX_REFERER, accept: '*/*' },
+    headers: { 'user-agent': FLIX_UA, referer: flixReferer(), accept: '*/*' },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
 }
@@ -380,7 +400,7 @@ async function resolveUncached(embedUrl) {
 
   let tokenBody;
   try {
-    const tokenRes = await get(`https://flixcloud.cc/api/m3u8/${token}`);
+    const tokenRes = await get(`${endpoints().flixcloud.origin}/api/m3u8/${token}`);
     if (!tokenRes.ok) return { ok: false, code: `token_http_${tokenRes.status}` };
     tokenBody = await tokenRes.json();
   } catch (e) {

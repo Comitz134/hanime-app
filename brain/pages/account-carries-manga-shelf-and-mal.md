@@ -6,7 +6,9 @@ status: active
 tags: [account, sync, manga, mal]
 created: "2026-10-25T17:51:25"
 updated: "2026-10-25T17:51:26"
+updated: "2026-12-22T02:32:45"
 ---
+
 
 <!-- compiled_truth -->
 The account's per-profile settings blob (v5) carries two fork fields: `manga_library`, the JSON that `MangaApi.library()` returns, and `mal_session`, the `MalSession` JSON the phone stores. `core/sync/MangaAccountSync.kt` owns both; `ProfileSettingsSync` exports and applies them.
@@ -59,4 +61,10 @@ The blob is per profile, but the manga shelf is one per device - the loopback st
   kind: note
   summary: removed the temporary truth files from ../tmp after use
   source: cleanup
+  affects: [account-carries-manga-shelf-and-mal]
+
+- time: 2026-12-22T02:32:45
+  kind: decision
+  summary: "Blob v5 gained manga_sources (source setup: default, enabled ids, at); see manga-alerts-and-source-setup-sync"
+  source: "2026-12-22 follow-up items, commit pending"
   affects: [account-carries-manga-shelf-and-mal]

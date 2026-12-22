@@ -28,7 +28,6 @@ import {
   unsealSegment,
   isFlixcloudEmbed,
   resetCache,
-  FLIX_REFERER,
 } from '../src/flixcloud.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

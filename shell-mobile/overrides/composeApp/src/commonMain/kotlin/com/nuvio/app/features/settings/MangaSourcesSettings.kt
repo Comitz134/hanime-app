@@ -40,6 +40,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.DialogButton
@@ -50,6 +52,8 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.SurfaceEdge
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.manga.MangaAlerts
+import com.nuvio.app.features.manga.MangaDiagnostics
 import com.nuvio.app.features.manga.MangaRepoDetail
 import com.nuvio.app.features.manga.MangaRepoExtension
 import com.nuvio.app.features.manga.MangaSourceInfo
@@ -75,12 +79,17 @@ internal fun MangaSourcesSettings(isTablet: Boolean) {
     val state = MangaSourcesApi.state
     val tokens = MaterialTheme.nuvio
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     var adding by rememberSaveable { mutableStateOf(false) }
     var opening by remember { mutableStateOf<MangaSourceRepo?>(null) }
     var choosingDefault by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var alertsOn by remember { mutableStateOf(true) }
 
-    LaunchedEffect(Unit) { MangaSourcesApi.ensureLoaded() }
+    LaunchedEffect(Unit) {
+        MangaSourcesApi.ensureLoaded()
+        alertsOn = MangaAlerts.on()
+    }
 
     SettingsSection(
         title = "MANGA SOURCES",
@@ -119,6 +128,38 @@ internal fun MangaSourcesSettings(isTablet: Boolean) {
                 onClick = {
                     notice = null
                     choosingDefault = true
+                },
+            )
+            SettingsGroupDivider(isTablet)
+            AlertsRow(
+                checked = alertsOn,
+                onCheckedChange = { want ->
+                    alertsOn = want
+                    scope.launch { alertsOn = MangaAlerts.setOn(want) }
+                },
+            )
+            SettingsGroupDivider(isTablet)
+            SettingsNavigationRow(
+                title = "Copy diagnostics",
+                description = "Signer build, endpoint config, last providers and relay check",
+                isTablet = isTablet,
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowRight,
+                        contentDescription = "Copy diagnostics",
+                        tint = tokens.colors.textMuted,
+                    )
+                },
+                onClick = {
+                    notice = null
+                    scope.launch {
+                        notice = runCatching {
+                            clipboard.setText(AnnotatedString(MangaDiagnostics.text()))
+                            "Diagnostics copied to the clipboard."
+                        }.getOrElse { failed ->
+                            "Could not copy diagnostics: " + (failed.message ?: "the phone server did not answer.")
+                        }
+                    }
                 },
             )
             if (state.repos.isNotEmpty() || state.loading) SettingsGroupDivider(isTablet)
@@ -373,6 +414,33 @@ private fun extensionLine(extension: MangaRepoExtension, on: Int): String {
  * handful of catalogues behind a reader's searches - so turning one off does
  * not mean finding it among fourteen hundred off rows later.
  */
+/**
+ * New-chapter alerts for the shelf: the periodic check at boot and every six
+ * hours notices the reader when a kept title gets a new chapter.
+ */
+@Composable
+private fun AlertsRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val tokens = MaterialTheme.nuvio
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "New chapter alerts",
+                style = MaterialTheme.typography.bodyLarge,
+                color = tokens.colors.textPrimary,
+            )
+            Text(
+                text = "A notice when a title on your shelf gets a new chapter.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.colors.textMuted,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
 @Composable
 private fun OnlyOnRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val tokens = MaterialTheme.nuvio

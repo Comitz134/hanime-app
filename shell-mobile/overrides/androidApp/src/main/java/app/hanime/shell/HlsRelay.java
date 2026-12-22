@@ -241,6 +241,49 @@ final class HlsRelay {
     }
 
     /**
+     * The body of one upstream fetch under the link's own profile, or null when
+     * no profile was allowed to read it. Used by the offline downloader, which
+     * walks the same chain the relay serves.
+     */
+    static byte[] body(Link link) {
+        List<String[]> candidates = profiles(link);
+        String host = hostOf(link.url);
+        Integer remembered = host == null ? null : PROFILE_CHOICE.get(host);
+        int start = remembered != null && remembered < candidates.size() ? remembered : 0;
+        for (int attempt = 0; attempt < candidates.size(); attempt++) {
+            int index = (start + attempt) % candidates.size();
+            String[] profile = candidates.get(index);
+            Fetch fetch = fetch(link.url, profile[0], profile[1]);
+            if (fetch.ok) {
+                if (host != null) PROFILE_CHOICE.put(host, index);
+                return fetch.body;
+            }
+            if (fetch.status != 401 && fetch.status != 403) return null;
+        }
+        return null;
+    }
+
+    /** A playlist body (plain, base64 or flixcloud-wrapped) as text, or null for anything else. */
+    static String playlistBody(byte[] body, Link link) {
+        return playlistText(body, link.keyBytes());
+    }
+
+    /** A segment as the player should receive it: unsealed when the link carries flixcloud's key. */
+    static byte[] segmentBody(byte[] body, Link link) {
+        byte[] key = link.keyBytes();
+        if (key != null) {
+            byte[] segment = unsealSegment(body);
+            if (segment != null) return segment;
+        }
+        return body;
+    }
+
+    /** One upstream URI under the link's own profile: the link the offline downloader follows. */
+    static Link follow(String absoluteUrl, Link from) {
+        return new Link(absoluteUrl, from.referer, from.origin, from.key);
+    }
+
+    /**
      * Does a door's playlist actually load, under the profile it will be read
      * with?
      *
@@ -273,6 +316,102 @@ final class HlsRelay {
             if (fetch.status != 401 && fetch.status != 403) return false;
         }
         return false;
+    }
+
+    /**
+     * Does this resolved chain actually play?
+     *
+     * reachable() answers for the master only; a source can pass that and still
+     * hand the player a dead variant or a first segment that 404s. This follows
+     * the chain the player would — master, first variant (when it is a master),
+     * first segment — and reads only the first bytes of the segment. Used to
+     * prefer the source that plays over the first one that resolves.
+     */
+    static boolean plays(String target, String referer, String origin, String key) {
+        if (target == null) return false;
+        Link link = new Link(target, referer, origin, key);
+        String ref = link.referer == null ? SITE_BASE + "/" : link.referer;
+        String org = link.origin == null ? SITE_BASE : link.origin;
+        byte[] keyBytes = link.keyBytes();
+
+        Fetch masterFetch = fetch(target, ref, org);
+        if (!masterFetch.ok) return false;
+        String master = playlistText(masterFetch.body, keyBytes);
+        if (master == null) return false;
+
+        String media = master;
+        String base = target;
+        String variant = firstVariant(master, target);
+        if (variant != null) {
+            Fetch variantFetch = fetch(variant, ref, org);
+            if (!variantFetch.ok) return false;
+            media = playlistText(variantFetch.body, keyBytes);
+            if (media == null) return false;
+            base = variant;
+        }
+
+        String segment = firstSegment(media, base);
+        if (segment == null) return false;
+        return answersWithBytes(segment, ref, org);
+    }
+
+    /** A playlist body in whichever wrapper the chain uses; null when it is not one. */
+    private static String playlistText(byte[] body, byte[] key) {
+        String text = decodePlaylist(body, key);
+        if (text != null) return text;
+        return decodePlainPlaylist(body);
+    }
+
+    /** The first variant playlist a master names, or null for a media playlist. */
+    static String firstVariant(String text, String baseUrl) {
+        String[] lines = text.split("\\r?\\n");
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].trim().startsWith("#EXT-X-STREAM-INF")) continue;
+            for (int j = i + 1; j < lines.length; j++) {
+                String uri = lines[j].trim();
+                if (uri.isEmpty() || uri.startsWith("#")) continue;
+                String abs = resolve(uri, baseUrl);
+                if (abs != null) return abs;
+            }
+        }
+        return null;
+    }
+
+    /** The first media segment a playlist names (keys and map tags are skipped). */
+    static String firstSegment(String text, String baseUrl) {
+        for (String raw : text.split("\\r?\\n")) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            String abs = resolve(line, baseUrl);
+            if (abs != null) return abs;
+        }
+        return null;
+    }
+
+    /** The first bytes of a segment: does it answer with any data at all? */
+    private static boolean answersWithBytes(String url, String referer, String origin) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("user-agent", USER_AGENT);
+            if (origin != null) conn.setRequestProperty("origin", origin);
+            if (referer != null) conn.setRequestProperty("referer", referer);
+            conn.setRequestProperty("range", "bytes=0-1023");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) return false;
+            try (InputStream in = conn.getInputStream()) {
+                byte[] head = new byte[1024];
+                int n = in.read(head);
+                return n > 0;
+            }
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     /**
@@ -473,7 +612,7 @@ final class HlsRelay {
     }
 
     /** Equivalent of `new URL(ref, base).href`. */
-    private static String resolve(String ref, String base) {
+    static String resolve(String ref, String base) {
         try {
             return new URL(new URL(base), ref).toString();
         } catch (Exception e) {

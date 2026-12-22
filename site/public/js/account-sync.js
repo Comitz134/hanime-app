@@ -18,6 +18,7 @@ import {
   contentFor, parseContentId, libraryRow, libraryKey, progressRow, progressIdentity,
   historyRow, reconcileLibrary, mergeProgress, reconcileHistory,
 } from './account-model.js';
+import { sourceSetup, applySourceSetup } from './manga-sources.js';
 
 const PAGE = 500;
 const MAX_PAGES = 20;
@@ -121,20 +122,54 @@ function canonManga(rows) {
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
 }
 
-async function pushMangaBlob(profileId, blob, remoteStr) {
+function parseSourceSetup(text) {
+  if (!text) return null;
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === 'object' ? value : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** What makes two source setups the same choice: the default and the enabled ids. */
+function canonSources(setup) {
+  if (!setup || typeof setup !== 'object') return '';
+  const enabled = (Array.isArray(setup.enabled) ? setup.enabled : [])
+    .filter((id) => typeof id === 'string' && id.trim())
+    .map((id) => id.trim())
+    .sort();
+  return JSON.stringify([String(setup.default || ''), enabled]);
+}
+
+async function pushMangaBlob(profileId, blob, remoteStr, remoteSourcesStr = '') {
   const localRows = store.mangaLibraryRows();
-  if (!localRows.length && !remoteStr) return;
+  const setup = sourceSetup();
+  const remoteSetup = parseSourceSetup(remoteSourcesStr);
+  const remoteAt = Number(remoteSetup && remoteSetup.at) || 0;
+  // The setup travels only when this browser's changed more recently than the
+  // account's copy (or the account has none and it was changed here).
+  const pushSetup = canonSources(setup) !== canonSources(remoteSetup)
+    && Number(setup.at) > remoteAt;
+  if (!localRows.length && !remoteStr && !pushSetup) return;
+  let sameShelf = false;
   if (remoteStr) {
     try {
-      if (canonManga(JSON.parse(remoteStr)) === canonManga(localRows)) return;
+      sameShelf = canonManga(JSON.parse(remoteStr)) === canonManga(localRows);
     } catch (e) { /* unreadable remote shelf: this one replaces it */ }
   }
+  // A browser with no manga saved has nothing to say about an empty shelf.
+  const pushShelf = !sameShelf && (localRows.length > 0 || !!remoteStr);
+  if (!pushShelf && !pushSetup) return;
   const base = blob && typeof blob === 'object' ? blob : {};
   const features = base.features && typeof base.features === 'object' ? base.features : {};
+  const nextFeatures = { ...features };
+  if (pushShelf) nextFeatures.manga_library = JSON.stringify(localRows);
+  if (pushSetup) nextFeatures.manga_sources = JSON.stringify(setup);
   const next = {
     ...base,
     version: Number(base.version) || 5,
-    features: { ...features, manga_library: JSON.stringify(localRows) },
+    features: nextFeatures,
   };
   // The three-argument form is the one this project answers; the newer
   // four-argument form is rejected with PGRST202 (see ProfileSettingsSync.kt).
@@ -214,6 +249,21 @@ export function syncNow() {
       try { store.mergeMangaRows(JSON.parse(remoteMangaStr)); } catch (e) { /* unreadable shelf */ }
     }
 
+    // The manga source setup (which sources are on, the default) rides in the
+    // same blob as `manga_sources`. The account's copy is taken when it was
+    // changed more recently than this browser's setup.
+    const remoteSourcesStr = blob && blob.features && typeof blob.features.manga_sources === 'string'
+      ? blob.features.manga_sources : '';
+    if (remoteSourcesStr) {
+      try {
+        const remoteSetup = parseSourceSetup(remoteSourcesStr);
+        const localSetup = sourceSetup();
+        if (remoteSetup && (Number(remoteSetup.at) || 0) > (Number(localSetup.at) || 0)) {
+          applySourceSetup(remoteSetup);
+        }
+      } catch (e) { /* unreadable setup: this browser's stays */ }
+    }
+
     const profile = store.getProfileId();
     const client = account.clientId();
 
@@ -248,7 +298,7 @@ export function syncNow() {
       }
     }
 
-    await pushMangaBlob(profile, blob, remoteMangaStr);
+    await pushMangaBlob(profile, blob, remoteMangaStr, remoteSourcesStr);
 
     const note = histMissing
       ? 'Synced, except history: the account project has not run accounts/sql/0007_history.sql yet.'
@@ -269,7 +319,15 @@ async function pushMangaNow() {
   try { blob = await pullBlob(profile); } catch (e) { blob = null; }
   const remoteStr = blob && blob.features && typeof blob.features.manga_library === 'string'
     ? blob.features.manga_library : '';
-  await pushMangaBlob(profile, blob, remoteStr);
+  const remoteSourcesStr = blob && blob.features && typeof blob.features.manga_sources === 'string'
+    ? blob.features.manga_sources : '';
+  await pushMangaBlob(profile, blob, remoteStr, remoteSourcesStr);
+}
+
+/** A manga source switched on or off, or a new default: push the setup. */
+function onSourcesChanged() {
+  if (!account.signedIn()) return;
+  scheduleMangaPush();
 }
 
 let mangaTimer = null;
@@ -396,6 +454,8 @@ window.addEventListener('sekai:lib-change', (e) => {
   if (!account.signedIn()) return;
   serial(() => handleChange(e.detail)).catch(() => { /* next syncNow pushes local-only records */ });
 });
+
+window.addEventListener('sekai:manga-sources', onSourcesChanged);
 
 window.addEventListener('sekai:profile-switch', (e) => {
   const index = Number(e && e.detail && e.detail.index) || 1;

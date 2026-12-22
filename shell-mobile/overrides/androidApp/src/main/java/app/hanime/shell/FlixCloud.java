@@ -47,8 +47,7 @@ final class FlixCloud {
 
     private static final String TAG = "ShellFlix";
 
-    /** What every request to their CDN has to look like. */
-    static final String REFERER = "https://flixcloud.cc/";
+    /** What every request to their CDN has to look like. The referer and origin come from config/endpoints.json (Endpoints). */
     private static final String UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -140,8 +139,14 @@ final class FlixCloud {
             if (host == null) return false;
             // `find`, not `matches`: the host may have a subdomain in front of
             // theirs (`www.flixcloud.cc`), and `matches` anchors both ends, so
-            // the pattern that reads like a suffix test would refuse it.
-            return FLIXCLOUD_HOST.matcher(host).find()
+            // the pattern that reads like a suffix test would refuse it. The
+            // configured origin's host counts as well, so a host move in
+            // config/endpoints.json is followed without an app build.
+            String configured = Endpoints.hostOf(Endpoints.flixOrigin());
+            String lower = host.toLowerCase(Locale.ROOT);
+            boolean ours = (configured != null && (lower.equals(configured) || lower.endsWith("." + configured)))
+                    || FLIXCLOUD_HOST.matcher(host).find();
+            return ours
                     && parsed.getPath() != null
                     && EMBED_PATH.matcher(parsed.getPath()).matches();
         } catch (Exception e) {
@@ -179,7 +184,7 @@ final class FlixCloud {
                 return fail("no_fragments");
             }
 
-            JSONObject tokenBody = new JSONObject(get("https://flixcloud.cc/api/m3u8/" + token));
+            JSONObject tokenBody = new JSONObject(get(Endpoints.flixOrigin() + "/api/m3u8/" + token));
             String ciphertext = tokenBody.optString(sha256hex(token + "vid").substring(0, 10), "");
             String frag3 = tokenBody.optString(sha256hex(token + "key").substring(0, 10), "");
             if (ciphertext.isEmpty() || frag3.isEmpty()) return fail("no_token_fields");
@@ -191,7 +196,7 @@ final class FlixCloud {
             // Subtitles are named on the page itself, so a page that decrypts
             // but has none still resolves; a page that failed earlier has none
             // by definition.
-            return new Result(true, mix.url, mix.key, REFERER, null, parseSubtitles(html));
+            return new Result(true, mix.url, mix.key, Endpoints.flixReferer(), null, parseSubtitles(html));
         } catch (Exception e) {
             Log.w(TAG, "resolve failed for " + embedUrl, e);
             return fail("unreachable");
@@ -364,7 +369,7 @@ final class FlixCloud {
         conn.setReadTimeout(TIMEOUT_MS);
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("user-agent", UA);
-        conn.setRequestProperty("referer", REFERER);
+        conn.setRequestProperty("referer", Endpoints.flixReferer());
         conn.setRequestProperty("accept", "*/*");
         try {
             int code = conn.getResponseCode();

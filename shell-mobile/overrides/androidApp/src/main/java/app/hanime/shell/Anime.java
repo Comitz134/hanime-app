@@ -45,19 +45,16 @@ final class Anime {
     private Anime() {}
 
     private static final String ANILIST = "https://graphql.anilist.co";
-    private static final String LUNARX = "https://api.lunarx.cz";
-
     /**
-     * LunarX moved from lunarx.to to lunarx.lol; the new API host answers
-     * requests with no Origin. The old https://lunarx.to Origin is refused
-     * with 400, so it must not be sent. The UA matches a normal browser because
-     * the API sits behind the same bot rules as the site.
+     * LunarX's API host and the Referer it wants come from config/endpoints.json
+     * (Endpoints): a host move is a data edit, not an app build. Requests carry
+     * no Origin — the old https://lunarx.to Origin is refused with 400, even
+     * across a redirect. The UA matches a normal browser because the API sits
+     * behind the same bot rules as the site.
      */
-    private static final Map<String, String> LUNARX_HEADERS = lunarxHeaders();
-
     private static Map<String, String> lunarxHeaders() {
         Map<String, String> h = new HashMap<>();
-        h.put("Referer", "https://lunarx.lol/");
+        h.put("Referer", Endpoints.lunarxReferer());
         h.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
                 + " AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         h.put("Accept", "application/json");
@@ -512,7 +509,7 @@ final class Anime {
     /** GET /api/anime/:id/episodes — LunarX's episode list for the season. */
     private static Result episodes(String id) throws Exception {
         return cached("e:" + id, TTL_EPISODES, () -> {
-            JSONObject body = jget(LUNARX + "/api/animes/v2/episodes?id=" + id, LUNARX_HEADERS);
+            JSONObject body = jget(Endpoints.lunarx() + "/api/animes/v2/episodes?id=" + id, lunarxHeaders());
             JSONArray raw = body.optJSONArray("data");
             JSONArray out = new JSONArray();
             if (raw != null) {
@@ -647,7 +644,7 @@ final class Anime {
         int n = Math.max(1, intPipeZero(epParam == null ? "1" : epParam));
         return cached("p:" + id + ":" + n, TTL_PLAYER, () -> {
             JSONObject body = jget(
-                    LUNARX + "/api/3rdprovider?anilist=" + id + "&episode=" + n, LUNARX_HEADERS);
+                    Endpoints.lunarx() + "/api/3rdprovider?anilist=" + id + "&episode=" + n, lunarxHeaders());
             JSONArray raw = body.optJSONArray("data");
             JSONArray sources = new JSONArray();
             if (raw != null) {

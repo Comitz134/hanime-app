@@ -25,6 +25,7 @@ const REPOS_KEY = 'sekai:web:manga-repos:v1';
 const ENABLED_KEY = 'sekai:web:manga-sources:v1';
 const DEFAULT_KEY = 'sekai:web:manga-default:v1';
 const ONBOARDING_KEY = 'sekai:web:manga-onboarding:v1';
+const SOURCES_AT_KEY = 'sekai:web:manga-sources-at:v1';
 const PREFS_PREFIX = 'sekai:web:manga-prefs:v1:';
 
 /** The sentinel id for MangaFire, the catalogue that needs no web source. */
@@ -330,6 +331,7 @@ export function setSourceEnabled(id, on) {
     if (defaultSourceId() === id) writeJson(DEFAULT_KEY, '');
   }
   writeJson(ENABLED_KEY, current);
+  touchSourceSetup();
   emitChange();
 }
 
@@ -343,6 +345,41 @@ export function defaultSourceId() {
 export function setDefaultSource(id) {
   const value = String(id || '').trim();
   writeJson(DEFAULT_KEY, value && value !== MANGAFIRE_SOURCE_ID ? value : '');
+  touchSourceSetup();
+  emitChange();
+}
+
+/** Stamp a setup change made in this browser, so the account keeps the newer one. */
+function touchSourceSetup() {
+  writeJson(SOURCES_AT_KEY, Date.now());
+}
+
+/**
+ * The manga source setup for the account blob: which sources are on, the
+ * default, and when it last changed here. Same shape and ids as the phone's
+ * (MangaSourcesSync.kt): "mangafire" or "kei:<package>:<lang>".
+ */
+export function sourceSetup() {
+  const at = Number(readJson(SOURCES_AT_KEY, 0)) || 0;
+  return { default: defaultSourceId(), enabled: enabledSourceIds(), at };
+}
+
+/**
+ * Take the account's setup: the listed sources on, every other one off, the
+ * default when it is known. `at` comes from the account so the next push
+ * sees the same setup and leaves it alone.
+ */
+export function applySourceSetup(setup) {
+  if (!setup || typeof setup !== 'object') return;
+  const enabled = Array.isArray(setup.enabled)
+    ? setup.enabled.filter((id) => typeof id === 'string' && id.trim()).map((id) => id.trim())
+    : [];
+  const picked = typeof setup.default === 'string' ? setup.default.trim() : '';
+  const def = picked && picked !== MANGAFIRE_SOURCE_ID && enabled.includes(picked) ? picked : '';
+  writeJson(ENABLED_KEY, enabled);
+  writeJson(DEFAULT_KEY, def);
+  writeJson(SOURCES_AT_KEY, Number(setup.at) || Date.now());
+  markMangaOnboardingSeen();
   emitChange();
 }
 

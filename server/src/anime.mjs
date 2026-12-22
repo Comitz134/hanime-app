@@ -22,20 +22,23 @@
 
 import { mangleVia } from './hls.mjs';
 import { resolveSubtitles } from './providers.mjs';
+import { endpoints } from './endpoints.mjs';
 
 const ANILIST = 'https://graphql.anilist.co';
-const LUNARX = 'https://api.lunarx.cz';
 
-// LunarX moved from lunarx.to to lunarx.lol; the new API host answers requests
-// with no Origin. The old https://lunarx.to Origin is refused with 400, so it
-// must not be sent (not even across the old host's redirect). The UA matches a
-// normal browser because the API sits behind the same bot rules as the site.
-const LUNARX_HEADERS = {
-  Referer: 'https://lunarx.lol/',
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-    + ' (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-  Accept: 'application/json',
-};
+// LunarX's API host and the Referer it wants are in config/endpoints.json (see
+// endpoints.mjs): a host move is a file edit, not an app build. Requests carry
+// no Origin — the old https://lunarx.to Origin is refused with 400, even
+// across a redirect. The UA matches a normal browser because the API sits
+// behind the same bot rules as the site.
+function lunarxHeaders() {
+  return {
+    Referer: endpoints().lunarx.referer,
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+      + ' (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    Accept: 'application/json',
+  };
+}
 
 const TIMEOUT_MS = 12_000;
 
@@ -408,7 +411,7 @@ async function handleSeasons(id, res) {
 /** GET /api/anime/:id/episodes — LunarX's episode list for the season. */
 async function handleEpisodes(id, res) {
   const data = await cached('episodes', `e:${id}`, async () => {
-    const body = await jget(`${LUNARX}/api/animes/v2/episodes?id=${encodeURIComponent(id)}`, LUNARX_HEADERS);
+    const body = await jget(`${endpoints().lunarx.api}/api/animes/v2/episodes?id=${encodeURIComponent(id)}`, lunarxHeaders());
     return (body?.data ?? []).map(shapeEpisode);
   });
   json(res, 200, { id, data });
@@ -425,8 +428,8 @@ export async function playerSources(id, ep = 1) {
   const n = Math.max(1, Number(ep) | 0);
   return cached('player', `p:${id}:${n}`, async () => {
     const body = await jget(
-      `${LUNARX}/api/3rdprovider?anilist=${encodeURIComponent(id)}&episode=${n}`,
-      LUNARX_HEADERS,
+      `${endpoints().lunarx.api}/api/3rdprovider?anilist=${encodeURIComponent(id)}&episode=${n}`,
+      lunarxHeaders(),
     );
     return (body?.data ?? [])
       .filter((row) => row.player_url)

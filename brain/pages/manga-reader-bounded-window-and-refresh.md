@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [manga, reader, memory, refresh, offline]
 created: "2026-12-19T21:49:20"
-updated: "2026-12-22T00:49:17"
+updated: "2026-12-22T02:32:42"
 ---
 
 <!-- compiled_truth -->
@@ -39,9 +39,12 @@ Reading about 200 chapters in one app run used to get slow and then crash: the c
 ## Scroll anchoring when the strip changes
 
 - LazyColumn keeps the first visible item in place by its key, but its key map only covers about a hundred items around that item (`NearestItemsExtraItemCount` 100 plus the 30-item sliding window). A webtoon chapter is longer than that: when the trim effect removed a chapter of 123-168 pages from the front of the strip, the anchor key was outside the map, the list kept its old index, and it showed the page that many items further down - a jump of one chapter straight to the last pages of the next one. Reproduced on 52070e9f with "The Apocalypse-Level Death Knight Returns" (`0m1q9`, chapters 99-101 of 123/137/134 pages: `100|130` -> `101|129`).
-- The trim effect now records the page on screen and its scroll offset, removes the old chapters, then asks for the anchor's new index with `LazyListState.requestScrollToItem` (it sets the scroll position and clears the key anchor for the next measure). The list stays on the same page. A fling that crosses into the next chapter stops there, because `requestScrollToItem` cancels the scroll in progress; the reader continues from the top of the chapter. Verified on 2.0.20 (build 220): `100|130` -> `101|0` -> `101|13` -> `101|25`, and from chapter 99: `99|100` -> `100|4`, `100|118` -> `101|0`.
+- The trim effect now records the page on screen and its scroll offset, removes the old chapters, then asks for the anchor's new index with `LazyListState.requestScrollToItem` (it sets the scroll position and clears the key anchor for the next measure). The list stays on the same page. In 2.0.20 a fling that crossed into the next chapter stopped there, because `requestScrollToItem` cancelled the scroll in progress. Now the trim first waits for the scroll to rest (`snapshotFlow { listState.isScrollInProgress }.first { !it }`), then recomputes the chapter on screen and only then drops old chapters and re-seats the list, so a fast fling crosses the seam; trimming happens when the reader stops. Verified on 2.0.20 (build 220): `100|130` -> `101|0` -> `101|13` -> `101|25`, and from chapter 99: `99|100` -> `100|4`, `100|118` -> `101|0`.
 - Opening a chapter at a saved page (`startPage`) had the same kind of problem: a scroll request made in the frame the pages arrive is clamped against the list as it was (the footer item alone, index 0), and the next measure holds on to that clamped item, so "Continue Ch. 101" opened at page 0. The route effect now waits until `listState.layoutInfo.totalItemsCount` shows the list has measured the added pages (up to 1.5 s), then calls `requestScrollToItem`. Verified on 2.0.20 build 220: "Continue Ch. 101" opened at the saved page 26/134 and the position stayed 26/134.
-- Known, not fixed: Back from the reader builds the title route without `resume`, so the title page then offers "Start Ch. 1" until it is reopened from the shelf; opening a MAL/AniList-linked title runs `AniList.syncProgress`, which writes page 0 when it moves a position forward.
+- Fixed: Back from the reader lost the resume position (the title route had no `resume`, so it offered "Start Ch. 1"). `MangaRoute.Reader` now carries `resume: MangaPosition?`; the reader reports its position through `onPosition` (debounced save) and `backToTitle(current)` passes the known position at once and refreshes `MangaApi.positions()` behind it; `MangaTitleScreen` seeds `saved` from `resume`.
+- Fixed: `AniList.syncProgress` wrote page 0 when it moved a position forward. The root cause was a tracker count landing on a chapter number not in the catalogue, which resolved "wanted" to the chapter already being read and rewrote it with page 0. `progressSyncTarget(remote, local, chapters)` in `MangaProgressSync.kt` now returns null unless the target chapter is strictly ahead of the local one; `syncProgress` matches the local row by id then title and writes only that chapter. Covered by `MangaProgressSyncTest` (8 tests).
+- A chapter that is the newest one (nothing continues below) ends with a "You are up to date." card naming the chapter and saying new chapters arrive on the title page, beside the existing "Back to the title" button.
+- A chapter that fails to load from MangaFire (an id without `:`) also looks for the title on the reader's other enabled sources: `MangaOtherSources.kt` (`normMangaTitle`, `mangaTitleScore`, `otherSourceMatches`, up to 4 matches) filters `MangaApi.search` results, and the error block offers "Read pages from another source:" buttons that open the match in the title route. Covered by `MangaOtherSourcesTest`.
 
 
 ## Timeline
@@ -86,4 +89,10 @@ Reading about 200 chapters in one app run used to get slow and then crash: the c
   kind: note
   summary: "Released phone 2.0.20 (versionCode 220) and GitHub release v2.0.20 (app.hanime.shell-220.apk, sha256 6f7eef32..., 128200983 bytes); website polyfill rebuilt for build a41e8de0."
   source: "publish-apk.mjs, publish-github.mjs 2026-12-22"
+  affects: [manga-reader-bounded-window-and-refresh]
+
+- time: 2026-12-22T02:32:42
+  kind: decision
+  summary: "Reader fixes: back keeps resume, tracker sync only moves forward, trim waits for rest, up-to-date card, other sources on failure"
+  source: "2026-12-22 follow-up items, commit pending"
   affects: [manga-reader-bounded-window-and-refresh]

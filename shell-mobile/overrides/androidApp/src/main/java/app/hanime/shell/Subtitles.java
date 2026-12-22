@@ -121,7 +121,7 @@ final class Subtitles {
             if (tracks.isEmpty()) continue;
             Log.i(TAG, "anime subtitles from " + url + ": " + tracks.size() + " tracks");
 
-            String referer = FlixCloud.REFERER;
+            String referer = Endpoints.flixReferer();
             String origin = Doors.originOf(url);
             Set<String> seen = new LinkedHashSet<>();
             for (int t = 0; t < tracks.size(); t++) {

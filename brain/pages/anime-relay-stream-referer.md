@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [anime, relay, hls, referer, flixcloud, phone]
 created: "2026-12-21T23:57:53"
-updated: "2026-12-22T00:49:17"
+updated: "2026-12-22T02:32:46"
 ---
 
 <!-- compiled_truth -->
@@ -40,4 +40,10 @@ The phone's HLS relay (`shell-mobile/overrides/androidApp/src/main/java/app/hani
   kind: note
   summary: "Released phone 2.0.20 (versionCode 220) and GitHub release v2.0.20 (app.hanime.shell-220.apk, sha256 6f7eef32..., 128200983 bytes); website polyfill rebuilt for build a41e8de0."
   source: "publish-apk.mjs, publish-github.mjs 2026-12-22"
+  affects: [anime-relay-stream-referer]
+
+- time: 2026-12-22T02:32:46
+  kind: decision
+  summary: "Anime streams are play-checked before listing and the last good provider is remembered in prefs sekai-play; offline episodes play as an Offline stream from a local file"
+  source: "2026-12-22 follow-up items, commit pending"
   affects: [anime-relay-stream-referer]

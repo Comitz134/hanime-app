@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Pause
@@ -30,8 +31,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +84,16 @@ fun DownloadsScreen(
     // Downloads screen opens in airplane mode.
     val mangaDownloads = MangaDownloads.index
     LaunchedEffect(Unit) { MangaDownloads.refresh() }
+    // Anime episodes kept by the phone's own server (AnimeOffline), beside the
+    // app's downloads: an HLS episode is saved whole by the server, and plays
+    // as the Offline stream of that episode.
+    val animeDownloads = AnimeDownloads.index
+    LaunchedEffect(Unit) {
+        AnimeDownloads.refresh()
+        AnimeDownloads.watch()
+    }
+    var showAnimePicker by rememberSaveable { mutableStateOf(false) }
+    val downloadsScope = rememberCoroutineScope()
     LaunchedEffect(uiState.completedItems.size) {
         DownloadsRepository.markCompletedSeen()
     }
@@ -137,6 +150,14 @@ fun DownloadsScreen(
             downloadsRootContent(
                 uiState = uiState,
                 mangaTitles = mangaDownloads.titles,
+                animeItems = animeDownloads.items,
+                onAddAnime = { showAnimePicker = true },
+                onRemoveAnime = { id -> downloadsScope.launch { AnimeDownloads.remove(id) } },
+                onRetryAnime = { item ->
+                    downloadsScope.launch {
+                        AnimeDownloads.download(item.anime, item.ep, item.title, item.episode)
+                    }
+                },
                 onOpenManga = onOpenMangaDownload,
                 onOpenDownload = onOpenDownload,
                 onOpenShow = { showId, title ->
@@ -152,6 +173,10 @@ fun DownloadsScreen(
                 onDeleteDownload = { downloadPendingDeletionId = it },
             )
         }
+    }
+
+    if (showAnimePicker) {
+        AnimeDownloadPickerDialog(onDismiss = { showAnimePicker = false })
     }
 
     val pendingDeletionId = downloadPendingDeletionId
@@ -175,6 +200,10 @@ fun DownloadsScreen(
 private fun LazyListScope.downloadsRootContent(
     uiState: DownloadsUiState,
     mangaTitles: List<MangaSavedTitle>,
+    animeItems: List<AnimeSavedEpisode>,
+    onAddAnime: () -> Unit,
+    onRemoveAnime: (String) -> Unit,
+    onRetryAnime: (AnimeSavedEpisode) -> Unit,
     onOpenManga: ((hid: String, title: String, poster: String) -> Unit)?,
     onOpenDownload: (DownloadItem) -> Unit,
     onOpenShow: (showId: String, title: String) -> Unit,
@@ -228,6 +257,48 @@ private fun LazyListScope.downloadsRootContent(
                 onOpen = { onOpenManga?.invoke(title.id, title.title, title.poster) },
             )
         }
+    }
+
+    // Anime episodes the phone saved itself: the list is never empty of a way
+    // in, so the + row shows even when nothing is downloaded yet.
+    item(key = "anime-heading") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Anime",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Saved episodes play from the Offline stream in the player.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onAddAnime) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Download an anime episode",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    items(
+        items = animeItems,
+        key = { "anime:${it.id}" },
+    ) { item ->
+        AnimeDownloadRow(
+            item = item,
+            onRemove = { onRemoveAnime(item.id) },
+            onRetry = { onRetryAnime(item) },
+        )
     }
 
     if (completedMovies.isNotEmpty()) {

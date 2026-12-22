@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [manga, mangafire, api, 404, signer]
 created: "2026-12-18T02:22:10"
-updated: "2026-12-22T01:20:11"
+updated: "2026-12-22T02:32:45"
 ---
 
 <!-- compiled_truth -->
@@ -153,3 +153,9 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
   summary: "Edge headless on preview and production: fresh profile rendered /manga/0m1q9 (120 chapters) and stored the rebuilt signer polyfill-mxwmvn0mCoA6Udqi.js (370150 bytes, marker, default export); with the retired dc817a63 signer in localStorage the first calls got 403 /titles/0m1q9 and /chapters, the page rebuilt and stored the live chunk, and the retry returned 200 with 120 chapters; the next load used the stored signer with no 403 and no rebuild. Server tests 229/229 (4 new for the site updater)."
   source: "mf-selfupdate-edge.mjs (Edge headless CDP), preview + production 2026-12-22"
   affects: [mangafire-api-v2-encrypted, website-on-cloudflare-worker]
+
+- time: 2026-12-22T02:32:45
+  kind: evidence
+  summary: "Vendored MangaFire signer rebuilt by mangafire-signer.mjs --repair for site build 607508c07bc44ee06ba8bee282b69e3b (chunk polyfill-mxy2bjt1CEwLrmJN.js); canonical check passes; daily canary now watches it"
+  source: "2026-12-22 follow-up items, commit pending"
+  affects: [mangafire-api-v2-encrypted]

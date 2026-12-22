@@ -10,6 +10,19 @@ import * as store from './store.js';
 import { openStreamPicker, openPlayer } from './player.js';
 import { formatLabel } from './home.js';
 
+// The provider that played last time: it leads the source list, so auto-play
+// lands on the embed that worked instead of whichever one LunarX listed first.
+const LAST_PROVIDER_KEY = 'sekai:web:anime-provider:v1';
+
+function lastProvider() {
+  try { return localStorage.getItem(LAST_PROVIDER_KEY) || ''; } catch { return ''; }
+}
+
+function rememberProvider(label) {
+  if (!label) return;
+  try { localStorage.setItem(LAST_PROVIDER_KEY, label); } catch { /* private mode */ }
+}
+
 function metaBits(details) {
   const bits = [];
   if (details.year) bits.push(`<span>${esc(details.year)}</span>`);
@@ -94,6 +107,9 @@ export async function renderAnime(root, { id, params, ctx }) {
       title: details.title,
       cover: details.cover,
       meta,
+      // Episode count when saved: the Library compares it with the latest
+      // episode to mark a new one (library.js).
+      total: Math.max(Number(details.eps) || 0, maxEp),
     };
   }
 
@@ -105,12 +121,12 @@ export async function renderAnime(root, { id, params, ctx }) {
     const openPicker = () => openStreamPicker({
       heading: 'Select a stream',
       sub,
-      load: () => api.animeSources(details.id, n),
+      load: () => api.animeSources(details.id, n, lastProvider()),
       onPick: (source) => playEpisode(n, source),
       onClose: () => { if (current()) paint(); },
     });
     if (!auto) { openPicker(); return; }
-    api.animeSources(details.id, n)
+    api.animeSources(details.id, n, lastProvider())
       .then((sources) => {
         if (!current()) return;
         if (sources.length) playEpisode(n, sources[0]);
@@ -121,6 +137,7 @@ export async function renderAnime(root, { id, params, ctx }) {
 
   function playEpisode(ep, source) {
     const n = Math.max(1, Number(ep) || 1);
+    rememberProvider(source && source.label);
     const epObj = episodes.find((e) => Number(e.number) === n);
     const epTitle = epObj && epObj.title ? epObj.title : '';
     store.recordPlayback({

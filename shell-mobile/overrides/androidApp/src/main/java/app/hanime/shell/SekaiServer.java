@@ -3,6 +3,7 @@ package app.hanime.shell;
 import android.util.Log;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedOutputStream;
@@ -147,11 +148,20 @@ final class SekaiServer {
             android.os.Handler main =
                     new android.os.Handler(android.os.Looper.getMainLooper());
             main.postDelayed(() -> Manga.ensure(application), WARM_UP_MS);
+            // Live endpoints (config/endpoints.json): the cached answer is read
+            // at once, a fresh one is fetched off the main thread.
+            main.postDelayed(() -> Endpoints.warm(application), WARM_UP_MS);
+            // New-chapter alerts for the shelf: the first pass waits for the
+            // signer to be warm (a cold WebView takes a few seconds). The
+            // periodic worker asks the same check every six hours.
+            main.postDelayed(() -> ShelfAlerts.maybeCheck(application, false), ALERTS_BOOT_MS);
         }
     }
 
     /** When the manga signer's WebView is built, in milliseconds after boot. */
     private static final long WARM_UP_MS = 1_000L;
+    /** When the first shelf-alert pass runs, in milliseconds after boot. */
+    private static final long ALERTS_BOOT_MS = 25_000L;
 
     /** Idempotent: the app may be started twice in one process. */
     static synchronized void start() {
@@ -267,6 +277,9 @@ final class SekaiServer {
         // The lazy door walk behind the film stream list: each entry there is
         // one of these links, and the walk runs when the player opens it.
         if (path.startsWith("/play/films/")) return playFilm(request);
+        // The phone's own anime downloads: list, start, remove. Playback is a
+        // file:// URL in the offline stream, so the player reads the file itself.
+        if (path.startsWith("/anime/offline")) return animeOffline(request, path);
         // The signer's host page and its module, straight out of the APK, for a
         // check over loopback (`adb forward` + `/signer.html` says whether the
         // module boots on this device). The signer's own WebView does not use
@@ -542,6 +555,25 @@ final class SekaiServer {
                 case "/manga/filters.json":
                     return Resp.json(200, Manga.filters().toString());
 
+                case "/manga/alerts.json": {
+                    // New-chapter alerts: read the switch, set it (`on=1|0`), or
+                    // run a pass (`check=1`, `check=force`). The pass itself is
+                    // asynchronous (ShelfAlerts.maybeCheck).
+                    if (q.containsKey("on")) {
+                        boolean on = !"0".equals(text(q, "on")) && !"false".equals(text(q, "on"));
+                        ShelfAlerts.setEnabled(application, on);
+                        if (on) ShelfAlerts.maybeCheck(application, false);
+                    }
+                    String check = text(q, "check");
+                    if (!check.isEmpty()) ShelfAlerts.maybeCheck(application, "force".equals(check));
+                    return Resp.json(200, new JSONObject()
+                            .put("on", ShelfAlerts.enabled(application)).toString());
+                }
+
+                case "/manga/diagnostics.json":
+                    // The text behind Settings -> Manga sources -> Copy diagnostics.
+                    return Resp.json(200, diagnostics().toString());
+
                 case "/manga/sources.json":
                     // Repositories and the sources they installed, as one list:
                     // the settings section draws both from this answer, and a
@@ -549,6 +581,22 @@ final class SekaiServer {
                     // number the screen has to add up.
                     MangaSources.ensure(application);
                     return Resp.json(200, MangaSources.state().toString());
+
+                case "/manga/sources/setup.json": {
+                    // The source setup in the account's shared form. GET reads it;
+                    // GET with `enabled` or `default` applies the account's copy.
+                    // Used by the settings sync (MangaSourcesSync), not the screen.
+                    MangaSources.ensure(application);
+                    if (q.containsKey("enabled") || q.containsKey("default")) {
+                        try {
+                            return Resp.json(200, MangaSources.applySetup(
+                                    text(q, "enabled"), text(q, "default"), longNumber(q, "at")).toString());
+                        } catch (Exception failed) {
+                            return repoError("That source setup could not be saved: " + mangaMessage(failed));
+                        }
+                    }
+                    return Resp.json(200, MangaSources.setup().toString());
+                }
 
                 case "/manga/sources/add.json": {
                     String url = text(q, "url");
@@ -874,6 +922,14 @@ final class SekaiServer {
         return value == null ? "" : value.trim();
     }
 
+    private static long longNumber(Map<String, String> query, String key) {
+        try {
+            return Long.parseLong(text(query, key));
+        } catch (Exception ignored) {
+            return 0L;
+        }
+    }
+
     private static int number(Map<String, String> query, String key) {
         try {
             return Integer.parseInt(text(query, key));
@@ -1082,65 +1138,261 @@ final class SekaiServer {
      */
     private static JSONArray animeStreams(Id ref) throws Exception {
         JSONArray streams = new JSONArray();
+        int episode = ref.episode == null ? 1 : ref.episode;
+        List<JSONObject> external = new ArrayList<>();
+        List<InApp> inApp = animeCandidates(ref.key, episode, external);
+
+        // Which source leads: the provider that played last time is asked
+        // first, then LunarX's own order. Each candidate is followed through
+        // its master, first variant and first bytes of its first segment — a
+        // source that resolved but does not play moves behind the one that
+        // does. When none passes, the order is left as it came.
+        if (!inApp.isEmpty()) {
+            String last = lastGood("anime");
+            int winner = -1;
+            long probeUntil = System.currentTimeMillis() + PROBE_BUDGET_MS;
+            for (int i = 0; i < inApp.size(); i++) {
+                if (winner < 0 && System.currentTimeMillis() > probeUntil) break;
+                InApp r = inApp.get(i);
+                if (HlsRelay.plays(r.playlist, r.referer, r.origin, r.key)) {
+                    winner = i;
+                    break;
+                }
+            }
+            if (winner > 0) inApp.add(0, inApp.remove(winner));
+            if (winner >= 0) {
+                String chosenLabel = inApp.get(0).label;
+                if (!chosenLabel.isEmpty() && !chosenLabel.equals(last)) rememberGood("anime", chosenLabel);
+            }
+            // What the relay's own play check answered, for Copy diagnostics.
+            rememberProbe("anime", winner >= 0 ? inApp.get(0).label : "", winner >= 0);
+        }
+        // An episode kept on this phone plays from its own file first.
+        JSONObject offline = AnimeOffline.stream(ref.key, episode);
+        if (offline != null) streams.put(offline);
+        for (InApp r : inApp) {
+            streams.put(new JSONObject()
+                    .put("name", "Anime")
+                    .put("title", r.label.isEmpty() ? "Embed" : r.label)
+                    .put("description", "In-app")
+                    .put("url", r.relay));
+        }
+        for (JSONObject stream : external) streams.put(stream);
+        return streams;
+    }
+
+    /**
+     * The in-app streams of one anime episode: every embed LunarX hands out is
+     * resolved (flixcloud by its own resolver, the rest by the door resolver)
+     * and the provider that played last time goes first. Embeds that will not
+     * open are added to [external] as pages when the caller passes a list.
+     * The offline downloader walks the same list, so a saved episode comes from
+     * the same sources the player would have used.
+     */
+    static List<InApp> animeCandidates(String key, int episode, List<JSONObject> external) throws Exception {
+        List<InApp> out = new ArrayList<>();
+        if (application == null || key == null || key.isEmpty()) return out;
         Map<String, String> query = new HashMap<>();
-        query.put("ep", String.valueOf(ref.episode == null ? 1 : ref.episode));
-        Anime.Result player =
-                Anime.handle("/api/anime/" + seg(ref.key) + "/player", query);
-        if (player.status != 200) return streams;
-
+        query.put("ep", String.valueOf(episode <= 0 ? 1 : episode));
+        Anime.Result player = Anime.handle("/api/anime/" + seg(key) + "/player", query);
+        if (player.status != 200) return out;
         JSONArray sources = new JSONObject(player.body).optJSONArray("sources");
-        if (sources == null) return streams;
-
+        if (sources == null) return out;
         long deadline = System.currentTimeMillis() + RESOLVE_BUDGET_MS;
         for (int i = 0; i < sources.length(); i++) {
             JSONObject source = sources.optJSONObject(i);
             String url = source == null ? "" : optText(source, "url");
             if (url.isEmpty()) continue;
             String label = optText(source, "label");
-            String title = label.isEmpty() ? "Embed" : label;
-
-            String relay = inAppUrl(url, deadline);
-            if (relay != null) {
-                streams.put(new JSONObject()
+            InApp resolved = inAppResolve(url, deadline);
+            if (resolved != null) {
+                resolved.label = label;
+                out.add(resolved);
+            } else if (external != null) {
+                external.add(new JSONObject()
                         .put("name", "Anime")
-                        .put("title", title)
-                        .put("description", "In-app")
-                        .put("url", relay));
-            } else {
-                streams.put(new JSONObject()
-                        .put("name", "Anime")
-                        .put("title", title)
+                        .put("title", label.isEmpty() ? "Embed" : label)
                         .put("externalUrl", url));
             }
         }
-        return streams;
+        String last = lastGood("anime");
+        if (!last.isEmpty()) {
+            for (int i = 0; i < out.size(); i++) {
+                if (out.get(i).label.equals(last)) {
+                    out.add(0, out.remove(i));
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+
+    /** GET /anime/offline.json — saved episodes and the queue, as the Downloads screen draws them. */
+    private static Resp animeOffline(Request request, String path) throws Exception {
+        if (application == null) return Resp.json(503, "{\"error\":\"not_ready\"}");
+        AnimeOffline.ensure(application);
+        Map<String, String> q = request.query;
+        if (path.equals("/anime/offline.json")) {
+            return Resp.json(200, AnimeOffline.index().toString());
+        }
+        if (path.equals("/anime/offline/download.json")) {
+            int ep = number(q, "ep");
+            if (ep <= 0) ep = 1;
+            String state = AnimeOffline.queue(text(q, "id"), ep, text(q, "title"), text(q, "episode"));
+            return Resp.json(200, new JSONObject().put("ok", true).put("state", state).toString());
+        }
+        if (path.equals("/anime/offline/remove.json")) {
+            return Resp.json(200, new JSONObject().put("ok", true)
+                    .put("removed", AnimeOffline.remove(text(q, "id")) ? 1 : 0).toString());
+        }
+        return Resp.json(404, "{\"error\":\"not_found\",\"path\":" + quote(path) + "}");
+    }
+
+    /** How long the play check may add to listing anime streams, in milliseconds. */
+    private static final long PROBE_BUDGET_MS = 6_000L;
+
+    /** One resolved embed: the loopback relay link, and what the play check needs. */
+    static final class InApp {
+        final String relay;
+        final String playlist;
+        final String referer;
+        final String origin;
+        final String key;
+        /** The provider's label from LunarX, empty when it did not name one. */
+        String label = "";
+
+        InApp(String relay, String playlist, String referer, String origin, String key) {
+            this.relay = relay;
+            this.playlist = playlist;
+            this.referer = referer;
+            this.origin = origin;
+            this.key = key;
+        }
     }
 
     /**
-     * An embed page in, a loopback playlist link out — or null when it will not
+     * An embed page in, a resolved playlist out — or null when it will not
      * open, in which case the caller falls back to the page itself.
      *
      * flixcloud is resolved by its own port of the provider (HTTP, then the wasm
      * mixer); every other embed is a player page, and the door resolver opens it
-     * the way a browser would. Both answers are wrapped by {@link HlsRelay} with
-     * the profile the CDN expects, so the player never needs a referer or a key
-     * of its own.
+     * the way a browser would. The resolved URL is wrapped by {@link HlsRelay}
+     * with the profile the CDN expects, so the player never needs a referer or a
+     * key of its own.
      */
-    private static String inAppUrl(String embedUrl, long deadline) {
+    private static InApp inAppResolve(String embedUrl, long deadline) {
         if (application == null || embedUrl == null || embedUrl.isEmpty()) return null;
 
         if (FlixCloud.isEmbed(embedUrl)) {
             FlixCloud.Result resolved = FlixCloud.resolve(application, embedUrl);
             if (!resolved.ok || resolved.url == null) return null;
-            return HlsRelay.linkVia(resolved.url, resolved.referer,
-                    Doors.originOf(embedUrl), resolved.key);
+            String origin = Doors.originOf(embedUrl);
+            return new InApp(
+                    HlsRelay.linkVia(resolved.url, resolved.referer, origin, resolved.key),
+                    resolved.url, resolved.referer, origin, resolved.key);
         }
 
         if (System.currentTimeMillis() > deadline) return null;
         Doors.Found found = Doors.resolve(application, embedUrl);
         if (found == null) return null;
-        if (!HlsRelay.reachable(found.url, found.referer, Doors.originOf(embedUrl))) return null;
-        return HlsRelay.linkVia(found.url, found.referer, Doors.originOf(embedUrl), null);
+        String origin = Doors.originOf(embedUrl);
+        if (!HlsRelay.reachable(found.url, found.referer, origin)) return null;
+        return new InApp(
+                HlsRelay.linkVia(found.url, found.referer, origin, null),
+                found.url, found.referer, origin, null);
+    }
+
+    /** The provider label that last played, kept in the "sekai-play" preferences. */
+    private static String lastGood(String channel) {
+        if (application == null) return "";
+        return application.getSharedPreferences("sekai-play", android.content.Context.MODE_PRIVATE)
+                .getString(channel, "");
+    }
+
+    private static void rememberGood(String channel, String label) {
+        if (application == null || label == null || label.isEmpty()) return;
+        application.getSharedPreferences("sekai-play", android.content.Context.MODE_PRIVATE)
+                .edit().putString(channel, label).apply();
+    }
+
+    /** What the last relay play check answered (did any source pass, and which), for diagnostics. */
+    private static void rememberProbe(String channel, String label, boolean ok) {
+        if (application == null) return;
+        String name = label == null ? "" : label;
+        application.getSharedPreferences("sekai-play", android.content.Context.MODE_PRIVATE).edit()
+                .putString("probe." + channel, (ok ? "ok" : "failed") + (name.isEmpty() ? "" : " " + name))
+                .putLong("probeAt." + channel, System.currentTimeMillis())
+                .apply();
+    }
+
+    private static String probeAnswer(String channel) {
+        if (application == null) return "";
+        android.content.SharedPreferences prefs =
+                application.getSharedPreferences("sekai-play", android.content.Context.MODE_PRIVATE);
+        String answer = prefs.getString("probe." + channel, "");
+        long at = prefs.getLong("probeAt." + channel, 0L);
+        if (answer.isEmpty() || at <= 0L) return "";
+        String when = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new java.util.Date(at));
+        return answer + " · " + when;
+    }
+
+    /**
+     * Settings -> Manga sources -> Copy diagnostics: one text block with the
+     * signer's build, the endpoint config in force, the provider that last
+     * played and what the relay's own play check answered.
+     */
+    private static JSONObject diagnostics() {
+        StringBuilder text = new StringBuilder("SEKAI diagnostics\n");
+        JSONObject out = new JSONObject();
+        try {
+            String app = "";
+            try {
+                if (application != null) {
+                    app = application.getPackageManager()
+                            .getPackageInfo(application.getPackageName(), 0).versionName;
+                }
+            } catch (Exception ignored) {
+                // No package manager answer: the line stays empty.
+            }
+            JSONObject signer = MangaSigner.describe(application);
+            int doors = Endpoints.filmDoors() == null ? 0 : Endpoints.filmDoors().size();
+            out.put("app", app);
+            out.put("signer", signer);
+            out.put("endpoints", new JSONObject()
+                    .put("updated", Endpoints.updated())
+                    .put("lunarx", Endpoints.lunarx())
+                    .put("flixcloud", Endpoints.flixOrigin())
+                    .put("vixsrc", Endpoints.vixsrcOrigin())
+                    .put("filmDoors", doors));
+            out.put("providerAnime", lastGood("anime"));
+            out.put("providerFilms", lastGood("films"));
+            out.put("probeAnime", probeAnswer("anime"));
+
+            text.append("app: ").append(app).append('\n');
+            text.append("mangafire signer: build ").append(signer.optString("build", "?"))
+                    .append(" (").append(signer.optString("source", "?")).append(")\n");
+            text.append("endpoints: ").append(Endpoints.updated())
+                    .append(" · lunarx ").append(Endpoints.lunarx())
+                    .append(" · flixcloud ").append(Endpoints.flixOrigin())
+                    .append(" · vixsrc ").append(Endpoints.vixsrcOrigin())
+                    .append(" · ").append(doors).append(" film doors\n");
+            text.append("anime provider: ").append(orNone(lastGood("anime")))
+                    .append(" · relay check: ").append(orNone(probeAnswer("anime"))).append('\n');
+            text.append("film provider: ").append(orNone(lastGood("films"))).append('\n');
+            out.put("text", text.toString());
+        } catch (Exception e) {
+            try {
+                out.put("text", text + "error: " + e.getMessage());
+            } catch (JSONException ignored) {
+                // Nothing left to say.
+            }
+        }
+        return out;
+    }
+
+    private static String orNone(String value) {
+        return value == null || value.isEmpty() ? "none yet" : value;
     }
 
     /** One path segment, percent-encoded so a colon in an id cannot split it. */

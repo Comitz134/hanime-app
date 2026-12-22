@@ -33,6 +33,8 @@ const SEARCH_PAGE_SIZE = 20;   // TMDB's own page size, stated so it is not assu
 
 import { browserAvailable, resolveDoor } from './browser.mjs';
 import { openSubtitlesTracks } from './opensubs.mjs';
+import { endpoints } from './endpoints.mjs';
+import { probePlayback, lastGood, rememberGood } from './playcheck.mjs';
 
 /**
  * Where vidsrc.sh — the player behind several doors — keeps the facts it shows
@@ -41,44 +43,11 @@ import { openSubtitlesTracks } from './opensubs.mjs';
  */
 const VIDSRC_DATA = 'https://data.vidsrc.sh/api.php';
 
-/** The doors, in cinehd's order, with its own URL formats. */
-const SERVERS = [
-  {
-    id: 'orion', label: 'Orion',
-    movie: 'https://player.cinehd.tw/embed/movie/{id}?autoplay=1',
-    tv: 'https://player.cinehd.tw/embed/tv/{id}/{season}/{episode}?autoplay=1',
-  },
-  {
-    id: 'max', label: 'Max',
-    movie: 'https://ythd.org/embed/{id}',
-    tv: 'https://ythd.org/embed/{id}/{season}-{episode}',
-  },
-  {
-    id: 'vidpro', label: 'Vidpro',
-    movie: 'https://vixsrc.to/movie/{id}',
-    tv: 'https://vixsrc.to/tv/{id}/{season}/{episode}',
-  },
-  {
-    id: 'v2', label: 'V2',
-    movie: 'https://player2.vidplus.pro/embed/movie/{id}?autoplay=true',
-    tv: 'https://player2.vidplus.pro/embed/tv/{id}/{season}/{episode}',
-  },
-  {
-    id: 'premium', label: 'Premium',
-    movie: 'https://player.vidplus.pro/embed/movie/{id}?autoplay=true&download=true',
-    tv: 'https://player.vidplus.pro/embed/tv/{id}/{season}/{episode}',
-  },
-  {
-    id: '4k', label: '4K',
-    movie: 'https://player.videasy.to/movie/{id}',
-    tv: 'https://player.videasy.to/tv/{id}/{season}/{episode}',
-  },
-  {
-    id: 'vidfast', label: 'Vidfast',
-    movie: 'https://vidfast.vc/movie/{id}?autoplay=true',
-    tv: 'https://vidfast.vc/tv/{id}/{season}/{episode}?autoplay=true',
-  },
-];
+/**
+ * The doors, in cinehd's order, with its own URL formats. They come from
+ * config/endpoints.json through endpoints() (`filmDoors`): a door that moves
+ * hosts is a file edit, not an app build.
+ */
 
 /**
  * Which door the in-app player reaches for first.
@@ -99,10 +68,14 @@ const IN_APP_FIRST = 'vidpro';
  * by asking for nothing.
  */
 export function inAppOrder(wanted) {
+  const servers = endpoints().filmDoors;
   const key = String(wanted ?? '').trim().toLowerCase();
-  const asked = key ? SERVERS.find((s) => s.id === key || s.label.toLowerCase() === key) : null;
-  const first = asked ?? SERVERS.find((s) => s.id === IN_APP_FIRST) ?? SERVERS[0];
-  return [first, ...SERVERS.filter((s) => s !== first)];
+  const asked = key ? servers.find((s) => s.id === key || s.label.toLowerCase() === key) : null;
+  // Nothing asked for: the door that last played (playcheck.mjs) leads, then
+  // Vidpro, then cinehd's own order.
+  const good = asked ? null : servers.find((s) => s.id === lastGood('films'));
+  const first = asked ?? good ?? servers.find((s) => s.id === IN_APP_FIRST) ?? servers[0];
+  return [first, ...servers.filter((s) => s !== first)];
 }
 
 /** The TMDB key in force: a configured one first, the public one otherwise. */
@@ -448,7 +421,7 @@ function doorSource(server, target) {
 async function handlePlayer(type, slug, url, res) {
   const target = requestTarget(type, slug, url);
   if (!target) return json(res, 404, { error: 'not_found', slug });
-  const sources = await Promise.all(SERVERS.map((s) => doorSource(s, target)));
+  const sources = await Promise.all(endpoints().filmDoors.map((s) => doorSource(s, target)));
   json(res, 200, { type, slug, id: target.id, season: target.season, episode: target.episode, sources });
 }
 
@@ -471,6 +444,8 @@ export async function resolveFilm(type, slug, { season = 1, episode = 1, door = 
 
   const target = { type, id, season, episode };
   const attempts = [];
+  let fallback = null;
+  let probed = 0;
 
   for (const server of inAppOrder(door)) {
     const url = doorUrl(server, target);
@@ -480,19 +455,33 @@ export async function resolveFilm(type, slug, { season = 1, episode = 1, door = 
       continue;
     }
     const found = await resolveDoor(url);
-    if (found.ok) {
-      return {
-        ok: true,
-        door: server.label,
-        door_id: server.id,
-        url: found.url,
-        referer: found.referer ?? url,
-        attempts,
-      };
+    if (!found.ok) {
+      attempts.push({ door: server.label, code: found.code });
+      continue;
     }
-    attempts.push({ door: server.label, code: found.code });
+    const answer = {
+      ok: true,
+      door: server.label,
+      door_id: server.id,
+      url: found.url,
+      referer: found.referer ?? url,
+      attempts,
+    };
+    if (!fallback) fallback = answer;
+    // A door can resolve and still hand the player a dead stream: follow the
+    // chain once (master, first variant, first segment) before choosing it.
+    const check = await probePlayback(found.url, { referer: answer.referer });
+    if (check.ok) {
+      rememberGood('films', server.id);
+      return answer;
+    }
+    attempts.push({ door: server.label, code: `probe_${check.code}` });
+    // Two resolved doors that do not play is enough waiting on the browser;
+    // the first that resolved stays the answer.
+    if (++probed >= 2) break;
   }
 
+  if (fallback) return fallback;
   return { ok: false, code: 'no_playable_door', attempts };
 }
 

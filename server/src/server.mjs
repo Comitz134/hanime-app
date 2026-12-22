@@ -38,6 +38,8 @@ import { buildIndex, searchPlaylists, allItems } from './playlists.mjs';
 import { crawl, crawlLock, loadIndex as loadCrawlIndex, indexStats as crawlStats } from './playlist-crawl.mjs';
 import { versionPayload, streamApk } from './app-release.mjs';
 import { handleAnime, playerSources } from './anime.mjs';
+import { refreshEndpoints, ENDPOINTS_REFRESH_MS } from './endpoints.mjs';
+import { probePlayback, lastGood, rememberGood } from './playcheck.mjs';
 import { handleFmovies, resolveFilm } from './fmovies.mjs';
 import { decodePlaylist, unsealSegment } from './flixcloud.mjs';
 import { resolveEmbed } from './providers.mjs';
@@ -776,14 +778,33 @@ async function handleRequest(req, res) {
       const ep = Math.max(1, Number(url.searchParams.get('ep') ?? 1) | 0);
       const wanted = url.searchParams.get('src');
       const sources = await playerSources(playAnime[1], ep);
-      const ordered = wanted
-        ? [...sources.filter((s) => s.label === wanted), ...sources.filter((s) => s.label !== wanted)]
-        : sources;
+      // The source the reader asked for leads, then the provider that played
+      // last (see playcheck.mjs), then LunarX's own order.
+      const good = lastGood('anime');
+      const rank = (s) => (wanted && s.label === wanted ? 0 : s.label === good ? 1 : 2);
+      const ordered = [...sources].sort((a, b) => rank(a) - rank(b));
 
+      // A source is chosen only after it plays: it must resolve, and its
+      // master, first variant and first segment must answer. A source that
+      // resolved but did not play is passed over; when none passes the check,
+      // the first that resolved is still the best answer there is.
+      let fallback = null;
       for (const source of ordered) {
         const found = await resolveEmbed(source.url);
         if (!found.ok) continue;
+        if (!fallback) fallback = found;
+        const check = await probePlayback(found.url, { referer: found.referer, key: found.key });
+        if (!check.ok) {
+          console.info(`anime ${playAnime[1]} ep ${ep}: ${source.label} resolved but did not play (${check.code})`);
+          continue;
+        }
+        rememberGood('anime', source.label);
         const link = mangleVia(found.url, { referer: found.referer, key: found.key });
+        res.writeHead(302, { location: `/relay?${link}`, 'cache-control': 'no-store' });
+        return res.end();
+      }
+      if (fallback) {
+        const link = mangleVia(fallback.url, { referer: fallback.referer, key: fallback.key });
         res.writeHead(302, { location: `/relay?${link}`, 'cache-control': 'no-store' });
         return res.end();
       }
@@ -909,6 +930,12 @@ async function callSelf(path) {
 
 server.listen(PORT, HOST, async () => {
   console.log(`hanime proxy listening on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  // Live endpoints (config/endpoints.json): read at boot and every six hours
+  // after, in the background. A failure keeps the bundled or cached values.
+  refreshEndpoints()
+    .then((e) => console.log(`endpoints: ${e.updated} from the remote file`))
+    .catch((e) => console.log(`endpoints: bundled/cached values (${e.message})`));
+  setInterval(() => refreshEndpoints().catch(() => {}), ENDPOINTS_REFRESH_MS).unref();
   try {
     const { videos } = await warm();
     console.log(`catalog warm: ${videos} entries, signer loaded`);

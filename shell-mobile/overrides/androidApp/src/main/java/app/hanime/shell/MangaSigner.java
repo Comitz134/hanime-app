@@ -13,6 +13,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -284,6 +285,29 @@ final class MangaSigner {
                 return false;
             }
         }
+    }
+
+    /**
+     * The signer's state for the diagnostics copy: the build whose key it signs
+     * with, and whether that bundle came from the APK or a live update.
+     */
+    static JSONObject describe(Context context) {
+        JSONObject out = new JSONObject();
+        if (context == null) return out;
+        try {
+            MangaSigner signer = ensure(context);
+            String build = signer.currentBuild();
+            out.put("build", build == null || build.isEmpty() ? "unknown" : build);
+            out.put("source", signer.bundleFile().isFile() ? "updated from the live site" : "bundled with the app");
+        } catch (Exception e) {
+            try {
+                out.put("build", "unknown");
+                out.put("source", "unreadable");
+            } catch (JSONException ignored) {
+                // Nothing left to say about the signer.
+            }
+        }
+        return out;
     }
 
     /** The build hash of the bundle the page would load right now, or null. */

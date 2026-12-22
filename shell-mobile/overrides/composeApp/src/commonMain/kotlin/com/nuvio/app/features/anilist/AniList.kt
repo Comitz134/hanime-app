@@ -12,6 +12,7 @@ import com.nuvio.app.features.manga.MangaApi
 import com.nuvio.app.features.manga.MangaMal
 import com.nuvio.app.features.manga.MangaCard
 import com.nuvio.app.features.manga.MangaPosition
+import com.nuvio.app.features.manga.progressSyncTarget
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressSourceLocal
@@ -690,22 +691,14 @@ internal object AniList {
         val remote = maxOf(malRead, anilistRead)
         if (remote <= 0) return null
 
-        val local = runCatching { MangaApi.positions() }.getOrDefault(emptyList())
-            .firstOrNull { normalize(it.title) == normalize(card.title) }
-        val read = local?.number?.toFloatOrNull() ?: 0f
-        if (remote <= read) return null
-
+        val positions = runCatching { MangaApi.positions() }.getOrDefault(emptyList())
+        val local = positions.firstOrNull { it.id == card.id }
+            ?: positions.firstOrNull { normalize(it.title) == normalize(card.title) }
         val chapters = runCatching { MangaApi.chapters(card.id) }.getOrDefault(emptyList())
-        if (chapters.isEmpty()) return null
-        val wanted = chapters
-            .mapNotNull { chapter ->
-                val number = chapter.number.trim().toFloatOrNull()
-                if (number == null) null else chapter to number
-            }
-            .filter { (_, number) -> number <= remote }
-            .maxByOrNull { (_, number) -> number }
-            ?.first
-            ?: return null
+        // Only a chapter strictly ahead of the shelf's own is a move: a tracker
+        // count that lands on the chapter the reader is in must not rewrite it
+        // with page 0.
+        val wanted = progressSyncTarget(remote, local, chapters) ?: return null
 
         val position = MangaPosition(
             id = card.id,

@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [manga, sources, website, keiyoushi, cloudflare]
 created: "2026-12-20T03:11:07"
-updated: "2026-12-20T03:11:08"
+updated: "2026-12-22T02:32:46"
 ---
 
 <!-- compiled_truth -->
@@ -42,4 +42,10 @@ MangaFire's own pages still cannot load on a Worker (mfcdn rejects `Cf-Worker`; 
   kind: decision
   summary: "Website manga sources: Keiyoushi web port (Tsuyoushi), browser extension host, Worker proxy, reading/search/fallback and verification"
   source: "site/public/js/manga-sources.js, site/worker.js, site/README.md"
+  affects: [website-manga-sources]
+
+- time: 2026-12-22T02:32:46
+  kind: decision
+  summary: "The website source setup syncs with the phone through the account blob manga_sources field (newer at wins)"
+  source: "2026-12-22 follow-up items, commit pending"
   affects: [website-manga-sources]

@@ -219,29 +219,18 @@ final class Fmovies {
         }
     }
 
-    /** The doors, in cinehd's own order, with its own URL formats. */
-    private static final List<Door> SERVERS = List.of(
-            new Door("orion", "Orion",
-                    "https://player.cinehd.tw/embed/movie/{id}?autoplay=1",
-                    "https://player.cinehd.tw/embed/tv/{id}/{season}/{episode}?autoplay=1"),
-            new Door("max", "Max",
-                    "https://ythd.org/embed/{id}",
-                    "https://ythd.org/embed/{id}/{season}-{episode}"),
-            new Door("vidpro", "Vidpro",
-                    "https://vixsrc.to/movie/{id}",
-                    "https://vixsrc.to/tv/{id}/{season}/{episode}"),
-            new Door("v2", "V2",
-                    "https://player2.vidplus.pro/embed/movie/{id}?autoplay=true",
-                    "https://player2.vidplus.pro/embed/tv/{id}/{season}/{episode}"),
-            new Door("premium", "Premium",
-                    "https://player.vidplus.pro/embed/movie/{id}?autoplay=true&download=true",
-                    "https://player.vidplus.pro/embed/tv/{id}/{season}/{episode}"),
-            new Door("4k", "4K",
-                    "https://player.videasy.to/movie/{id}",
-                    "https://player.videasy.to/tv/{id}/{season}/{episode}"),
-            new Door("vidfast", "Vidfast",
-                    "https://vidfast.vc/movie/{id}?autoplay=true",
-                    "https://vidfast.vc/tv/{id}/{season}/{episode}?autoplay=true"));
+    /**
+     * The doors, in cinehd's own order, from config/endpoints.json
+     * ({@link Endpoints#filmDoors()}): a door that moves hosts is a data edit,
+     * not an app build.
+     */
+    private static List<Door> servers() {
+        List<Door> out = new ArrayList<>();
+        for (Endpoints.Door door : Endpoints.filmDoors()) {
+            out.add(new Door(door.id, door.label, door.movie, door.tv));
+        }
+        return out;
+    }
 
     /** The door the in-app player reaches for first, exactly as cinehd orders. */
     private static final String IN_APP_FIRST = "vidpro";
@@ -254,10 +243,11 @@ final class Fmovies {
      * a door the reader named that then fails still leaves the others to try.
      */
     static List<Door> inAppOrder(String wanted) {
+        List<Door> servers = servers();
         String key = wanted == null ? "" : wanted.trim().toLowerCase(Locale.ROOT);
         Door asked = null;
         if (!key.isEmpty()) {
-            for (Door door : SERVERS) {
+            for (Door door : servers) {
                 if (door.id.equals(key) || door.label.toLowerCase(Locale.ROOT).equals(key)) {
                     asked = door;
                     break;
@@ -266,14 +256,14 @@ final class Fmovies {
         }
         Door first = asked;
         if (first == null) {
-            for (Door door : SERVERS) {
+            for (Door door : servers) {
                 if (door.id.equals(IN_APP_FIRST)) first = door;
             }
         }
-        if (first == null) first = SERVERS.get(0);
+        if (first == null) first = servers.get(0);
         List<Door> out = new ArrayList<>();
         out.add(first);
-        for (Door door : SERVERS) {
+        for (Door door : servers) {
             if (door != first) out.add(door);
         }
         return out;
@@ -597,7 +587,7 @@ final class Fmovies {
         boolean knock = !"0".equals(q.get("probe"));
 
         JSONArray sources = new JSONArray();
-        for (Door door : SERVERS) {
+        for (Door door : servers()) {
             String url = door.url(type, id, season, episode);
             Health probe = knock ? health(url) : new Health(true, null);
             sources.put(new JSONObject()

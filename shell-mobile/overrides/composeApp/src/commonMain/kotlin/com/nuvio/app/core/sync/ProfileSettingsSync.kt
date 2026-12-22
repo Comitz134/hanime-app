@@ -91,6 +91,7 @@ object ProfileSettingsSync {
         // The manga shelf is read once here so the blob this device exports is
         // the shelf it actually has, not the empty cache of a fresh process.
         MangaAccountSync.start()
+        MangaSourcesSync.start()
         observeLocalChangesAndPush()
     }
 
@@ -118,6 +119,7 @@ object ProfileSettingsSync {
             isServerSyncInFlight = true
             try {
                 MangaAccountSync.ensureLoaded()
+                MangaSourcesSync.ensureLoaded()
                 val localBlob = exportSettingsBlob()
                 if (ProfileRepository.activeProfileId != profileId) return@withLock false
                 val localSignature = buildSignature(localBlob)
@@ -189,6 +191,7 @@ object ProfileSettingsSync {
                 // Without this the first push after a cold start would say the
                 // reader has no manga shelf, and the account would believe it.
                 MangaAccountSync.ensureLoaded()
+                MangaSourcesSync.ensureLoaded()
                 if (!MangaAccountSync.isLoaded) {
                     // The blob is written whole, so a shelf this process could
                     // not read would be exported as "no manga on this phone"
@@ -235,6 +238,8 @@ object ProfileSettingsSync {
             // A title added to the manga shelf, a page turned, a MAL sign-in:
             // none of those are a repository, so they arrive as this counter.
             MangaAccountSync.version.map { "manga_account" },
+            // A source switched on or off, or a new default: same counter idea.
+            MangaSourcesSync.version.map { "manga_sources" },
         )
 
         observeJob = scope.launch {
@@ -314,6 +319,7 @@ object ProfileSettingsSync {
                 // yet, which leaves the remote copy alone.
                 mangaLibrary = MangaAccountSync.libraryPayload().orEmpty(),
                 malSession = MangaAccountSync.malPayload().orEmpty(),
+                mangaSources = MangaSourcesSync.setupPayload().orEmpty(),
             ),
         )
     }
@@ -404,6 +410,7 @@ object ProfileSettingsSync {
             libraryJson = blob.features.mangaLibrary,
             malJson = blob.features.malSession,
         )
+        MangaSourcesSync.applyRemote(blob.features.mangaSources)
     }
 
     private fun ensureRepositoriesLoaded() {
@@ -471,6 +478,11 @@ private data class MobileProfileSettingsFeatures(
     @SerialName("manga_library") val mangaLibrary: String = "",
     /** The MyAnimeList session (tokens and matched ids), as stored on the phone. */
     @SerialName("mal_session") val malSession: String = "",
+    /**
+     * Which manga sources are on and which one is the default, as
+     * `{"default":...,"enabled":[...],"at":<ms>}`. Empty is "not read yet".
+     */
+    @SerialName("manga_sources") val mangaSources: String = "",
 )
 
 @Serializable

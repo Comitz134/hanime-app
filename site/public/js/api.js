@@ -291,8 +291,11 @@ export async function animeEpisodes(id) {
   return Array.isArray(body && body.data) ? body.data : [];
 }
 
-export async function animeSources(id, ep) {
-  const body = await getJSON(`/api/anime/${encodeURIComponent(id)}/player?ep=${encodeURIComponent(ep)}`);
+export async function animeSources(id, ep, prefer = '') {
+  // `prefer` is the provider that played last time (anime.js keeps it): the
+  // Worker puts it first so an auto-play lands on the one that worked.
+  const extra = prefer ? `&prefer=${encodeURIComponent(prefer)}` : '';
+  const body = await getJSON(`/api/anime/${encodeURIComponent(id)}/player?ep=${encodeURIComponent(ep)}${extra}`);
   const list = body && body.sources;
   return Array.isArray(list) ? list.filter((s) => s && s.url) : [];
 }

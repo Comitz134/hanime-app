@@ -3,8 +3,62 @@
 // filterable by type.
 
 import { shelf, landscapeCard, posterCard, emptyCard } from './ui.js';
-import { savedItems, continueItems, progressItems, mangaProgressItems, historyItems } from './store.js';
+import * as api from './api.js';
+import { savedItems, continueItems, progressItems, mangaProgressItems, historyItems, getProgress } from './store.js';
 import { continueCardData } from './home.js';
+
+/* ---------------------------------------------- new chapters / episodes */
+// A saved title whose catalogue has moved past the count this browser last
+// saw gets a line under its card: "2 new chapters" / "New episode". The
+// counts are checked when the Library is opened, at most every half hour, and
+// only for titles that carry a baseline (manga: chapters stored on the saved
+// row; anime: the total stored when saved or last watched).
+const NEW_TTL_MS = 30 * 60_000;
+let newCache = { at: 0, byKey: new Map() };
+let newChecking = false;
+
+function newNote(entry) {
+  const note = newCache.byKey.get(entry.key);
+  if (!note) return entry.meta || '';
+  return entry.meta ? `${entry.meta} · ${note}` : note;
+}
+
+async function refreshNew(saved) {
+  if (newChecking || Date.now() - newCache.at < NEW_TTL_MS) return;
+  const targets = saved
+    .filter((e) => e && (e.kind === 'manga' || e.kind === 'anime') && e.id !== undefined)
+    .slice(0, 30);
+  if (!targets.length) {
+    newCache = { at: Date.now(), byKey: new Map() };
+    return;
+  }
+  newChecking = true;
+  const byKey = new Map();
+  await Promise.all(targets.map(async (entry) => {
+    try {
+      if (entry.kind === 'manga') {
+        const base = Number(entry.chapters) || 0;
+        if (!base) return;
+        const list = await api.mangaChapters(entry.id);
+        const latest = (list || []).reduce((max, ch) => Math.max(max, Number(ch && ch.number) || 0), 0);
+        const fresh = latest - base;
+        if (fresh > 0) byKey.set(entry.key, `${fresh} new chapter${fresh === 1 ? '' : 's'}`);
+      } else {
+        const base = Number((getProgress(entry.key) || {}).total || entry.total) || 0;
+        if (!base) return;
+        const eps = await api.animeEpisodes(entry.id);
+        const latest = (eps || []).reduce((max, ep) => Math.max(max, Number(ep && ep.number) || 0), 0);
+        const fresh = latest - base;
+        if (fresh > 0) byKey.set(entry.key, `${fresh} new episode${fresh === 1 ? '' : 's'}`);
+      }
+    } catch (e) {
+      // Offline or blocked: no marker this time, the next visit asks again.
+    }
+  }));
+  newCache = { at: Date.now(), byKey };
+  newChecking = false;
+  window.dispatchEvent(new Event('sekai:lib'));
+}
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -52,7 +106,7 @@ export function renderLibrary(root, ctx) {
       href: e.href,
       title: e.title,
       cover: e.cover,
-      meta: e.meta,
+      meta: newNote(e),
     })).join('')}</div>`
     : '<p class="note">No saved titles match this filter.</p>'}`
       : emptyCard({
@@ -88,6 +142,9 @@ export function renderLibrary(root, ctx) {
         paint();
       });
     });
+
+    // Drawn first with what was known, then the new-chapter check redraws.
+    refreshNew(saved);
   };
 
   const onLib = () => paint();

@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node src/server.mjs",
     "dev": "node --watch src/server.mjs",
-    "selftest": "node --test \"test/*.test.mjs\""
+    "selftest": "node --test \"test/*.test.mjs\"",
+    "canary": "node scripts/canary.mjs"
   }
 }

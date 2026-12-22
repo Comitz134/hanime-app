@@ -22,7 +22,7 @@ import {
   resolveSubtitles,
   providerIds,
 } from '../src/providers.mjs';
-import { resetCache, FLIX_REFERER } from '../src/flixcloud.mjs';
+import { resetCache, flixReferer } from '../src/flixcloud.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const capture = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures/flixcloud-capture.json'), 'utf8'));
@@ -76,7 +76,7 @@ test('flixcloud embeds are openable, everything else is not', () => {
 test('the register names the provider that claims a URL', () => {
   const provider = providerFor(capture.embed.source);
   assert.equal(provider?.id, 'flixcloud');
-  assert.equal(provider?.referer, FLIX_REFERER);
+  assert.equal(provider?.referer, flixReferer());
   assert.equal(providerFor('https://other-provider.example/e/xyz'), null);
   assert.deepEqual(providerIds(), ['flixcloud']);
 });
@@ -93,7 +93,7 @@ test('a resolve comes back with the provider and its referer attached', async ()
   assert.equal(found.ok, true, `resolve failed: ${found.code}`);
   assert.equal(found.provider, 'flixcloud');
   assert.equal(found.url, capture.expected.masterUrl);
-  assert.equal(found.referer, FLIX_REFERER, 'every request below the master needs this referer');
+  assert.equal(found.referer, flixReferer(), 'every request below the master needs this referer');
   assert.equal(Buffer.from(found.key, 'base64url').toString('hex'), capture.expected.playlistKey);
 });
 
@@ -115,7 +115,7 @@ test('subtitles are the provider\'s tracks, carried with the provider\'s referer
   const found = await resolveSubtitles(capture.embed.source);
   assert.equal(found.ok, true, `subtitles failed: ${found.code}`);
   assert.equal(found.provider, 'flixcloud');
-  assert.equal(found.referer, FLIX_REFERER, 'whoever relays these files has to read them as the provider');
+  assert.equal(found.referer, flixReferer(), 'whoever relays these files has to read them as the provider');
   assert.deepEqual(found.tracks, capture.parsed.subtitles);
 });
 

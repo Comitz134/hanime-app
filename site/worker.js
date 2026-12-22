@@ -93,12 +93,12 @@ function memo(key, ttlMs, produce) {
 //                                 Origin header is left off
 
 const ANILIST = 'https://graphql.anilist.co';
-const LUNARX = 'https://api.lunarx.cz';
-const LUNARX_HEADERS = {
-  Referer: 'https://lunarx.lol/',
-  'User-Agent': BROWSER_UA,
-  Accept: 'application/json',
-};
+// LunarX's API host and Referer come from endpoints() below (the repo's
+// config/endpoints.json): a host move is a file edit, not a deploy. No Origin
+// is sent — the old https://lunarx.to Origin is refused with 400.
+function lunarxHeaders(e) {
+  return { Referer: e.lunarx.referer, 'User-Agent': BROWSER_UA, Accept: 'application/json' };
+}
 const TIMEOUT_MS = 12_000;
 const A_TTL = {
   search: 15 * 60_000,
@@ -364,7 +364,8 @@ async function handleAnimeSeasons(id) {
 
 async function handleAnimeEpisodes(id) {
   const data = await memo(`e:${id}`, A_TTL.episodes, async () => {
-    const body = await jget(`${LUNARX}/api/animes/v2/episodes?id=${encodeURIComponent(id)}`, LUNARX_HEADERS);
+    const e = await endpoints();
+    const body = await jget(`${e.lunarx.api}/api/animes/v2/episodes?id=${encodeURIComponent(id)}`, lunarxHeaders(e));
     return (body?.data ?? []).map(shapeEpisode);
   });
   return json({ id, data });
@@ -373,9 +374,10 @@ async function handleAnimeEpisodes(id) {
 function playerSources(id, ep = 1) {
   const n = Math.max(1, Number(ep) | 0);
   return memo(`p:${id}:${n}`, A_TTL.player, async () => {
+    const e = await endpoints();
     const body = await jget(
-      `${LUNARX}/api/3rdprovider?anilist=${encodeURIComponent(id)}&episode=${n}`,
-      LUNARX_HEADERS,
+      `${e.lunarx.api}/api/3rdprovider?anilist=${encodeURIComponent(id)}&episode=${n}`,
+      lunarxHeaders(e),
     );
     return (body?.data ?? [])
       .filter((row) => row.player_url)
@@ -383,11 +385,16 @@ function playerSources(id, ep = 1) {
   });
 }
 
-async function handleAnimePlayer(id, ep) {
+async function handleAnimePlayer(id, ep, prefer = '') {
   const n = Math.max(1, Number(ep) | 0);
   const list = await playerSources(id, n);
   if (!list.length) return json({ error: 'no_player', id, ep: n }, 404);
-  return json({ id, ep: n, sources: list });
+  // The provider that played last time (`prefer=<label>`, kept by the page in
+  // localStorage) leads, so an auto-play lands on the one that worked. An
+  // unknown label changes nothing.
+  const first = prefer ? list.find((s) => s.label === prefer) : null;
+  const sources = first ? [first, ...list.filter((s) => s !== first)] : list;
+  return json({ id, ep: n, sources });
 }
 
 async function handleAnime(url, pathname) {
@@ -406,7 +413,7 @@ async function handleAnime(url, pathname) {
   if (episodes) return handleAnimeEpisodes(episodes[1]);
 
   const player = /^\/api\/anime\/(\d+)\/player$/.exec(pathname);
-  if (player) return handleAnimePlayer(player[1], url.searchParams.get('ep') ?? '1');
+  if (player) return handleAnimePlayer(player[1], url.searchParams.get('ep') ?? '1', url.searchParams.get('prefer') ?? '');
 
   const seasons = /^\/api\/anime\/(\d+)\/seasons$/.exec(pathname);
   if (seasons) return handleAnimeSeasons(seasons[1]);
@@ -424,18 +431,98 @@ const TMDB_IMAGE = 'https://image.tmdb.org/t/p';
 const PUBLIC_TMDB_KEY = 'ef311eb0b9b07b9c73e9fb0a732cc150';
 const SEARCH_PAGE_SIZE = 20;
 
-// Cinehd's doors, in its own order. The player is the visitor's browser, so
-// these are never probed here: a Cloudflare Worker is refused by several door
-// hosts (403/523/530) even when the same URL loads in the reader's iframe.
-const SERVERS = [
-  { id: 'orion', label: 'Orion', movie: 'https://player.cinehd.tw/embed/movie/{id}?autoplay=1', tv: 'https://player.cinehd.tw/embed/tv/{id}/{season}/{episode}?autoplay=1' },
-  { id: 'max', label: 'Max', movie: 'https://ythd.org/embed/{id}', tv: 'https://ythd.org/embed/{id}/{season}-{episode}' },
-  { id: 'vidpro', label: 'Vidpro', movie: 'https://vixsrc.to/movie/{id}', tv: 'https://vixsrc.to/tv/{id}/{season}/{episode}' },
-  { id: 'v2', label: 'V2', movie: 'https://player2.vidplus.pro/embed/movie/{id}?autoplay=true', tv: 'https://player2.vidplus.pro/embed/tv/{id}/{season}/{episode}' },
-  { id: 'premium', label: 'Premium', movie: 'https://player.vidplus.pro/embed/movie/{id}?autoplay=true&download=true', tv: 'https://player.vidplus.pro/embed/tv/{id}/{season}/{episode}' },
-  { id: '4k', label: '4K', movie: 'https://player.videasy.to/movie/{id}', tv: 'https://player.videasy.to/tv/{id}/{season}/{episode}' },
-  { id: 'vidfast', label: 'Vidfast', movie: 'https://vidfast.vc/movie/{id}?autoplay=true', tv: 'https://vidfast.vc/tv/{id}/{season}/{episode}?autoplay=true' },
-];
+// ------------------------------------------------------------- endpoints
+// Live endpoints for the anime and film sources, from the repo's
+// config/endpoints.json:
+//
+//   https://raw.githubusercontent.com/Comitz134/hanime-app/main/config/endpoints.json
+//
+// Same shape and same merge rules as server/src/endpoints.mjs and the phone's
+// Endpoints.java: anything missing or malformed keeps its default, so a broken
+// file can only leave the app as it was. Cached six hours (also at the edge);
+// a failed read keeps the last good answer, or the defaults, and retries in
+// ten minutes.
+const ENDPOINTS_URL = 'https://raw.githubusercontent.com/Comitz134/hanime-app/main/config/endpoints.json';
+const ENDPOINTS_TTL_MS = 6 * 3600_000;
+const ENDPOINTS_RETRY_MS = 10 * 60_000;
+
+// Cinehd's doors, in its own order (the bundled defaults). The player is the
+// visitor's browser, so these are never probed here: a Cloudflare Worker is
+// refused by several door hosts (403/523/530) even when the same URL loads in
+// the reader's iframe.
+const DEFAULT_ENDPOINTS = {
+  updated: '2026-12-22',
+  lunarx: { api: 'https://api.lunarx.cz', referer: 'https://lunarx.lol/' },
+  flixcloud: { origin: 'https://flixcloud.cc', referer: 'https://flixcloud.cc/' },
+  vixsrc: { origin: 'https://vixsrc.to' },
+  filmDoors: [
+    { id: 'orion', label: 'Orion', movie: 'https://player.cinehd.tw/embed/movie/{id}?autoplay=1', tv: 'https://player.cinehd.tw/embed/tv/{id}/{season}/{episode}?autoplay=1' },
+    { id: 'max', label: 'Max', movie: 'https://ythd.org/embed/{id}', tv: 'https://ythd.org/embed/{id}/{season}-{episode}' },
+    { id: 'vidpro', label: 'Vidpro', movie: 'https://vixsrc.to/movie/{id}', tv: 'https://vixsrc.to/tv/{id}/{season}/{episode}' },
+    { id: 'v2', label: 'V2', movie: 'https://player2.vidplus.pro/embed/movie/{id}?autoplay=true', tv: 'https://player2.vidplus.pro/embed/tv/{id}/{season}/{episode}' },
+    { id: 'premium', label: 'Premium', movie: 'https://player.vidplus.pro/embed/movie/{id}?autoplay=true&download=true', tv: 'https://player.vidplus.pro/embed/tv/{id}/{season}/{episode}' },
+    { id: '4k', label: '4K', movie: 'https://player.videasy.to/movie/{id}', tv: 'https://player.videasy.to/tv/{id}/{season}/{episode}' },
+    { id: 'vidfast', label: 'Vidfast', movie: 'https://vidfast.vc/movie/{id}?autoplay=true', tv: 'https://vidfast.vc/tv/{id}/{season}/{episode}?autoplay=true' },
+  ],
+};
+const HTTPS_URL = /^https:\/\/[^\s"'<>]+$/;
+function cleanUrl(value, stripSlash = false) {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (!HTTPS_URL.test(text)) return null;
+  try {
+    new URL(text);
+  } catch {
+    return null;
+  }
+  return stripSlash ? text.replace(/\/+$/, '') : text;
+}
+function cleanDoor(door) {
+  if (!door || typeof door !== 'object') return null;
+  const id = typeof door.id === 'string' ? door.id.trim().toLowerCase() : '';
+  const movie = cleanUrl(door.movie);
+  const tv = cleanUrl(door.tv);
+  if (!id || !movie || !tv) return null;
+  if (!movie.includes('{id}') || !tv.includes('{id}')) return null;
+  const label = typeof door.label === 'string' && door.label.trim() ? door.label.trim() : id;
+  return { id, label, movie, tv };
+}
+function mergeEndpoints(remote) {
+  const out = {
+    updated: DEFAULT_ENDPOINTS.updated,
+    lunarx: { ...DEFAULT_ENDPOINTS.lunarx },
+    flixcloud: { ...DEFAULT_ENDPOINTS.flixcloud },
+    vixsrc: { ...DEFAULT_ENDPOINTS.vixsrc },
+    filmDoors: DEFAULT_ENDPOINTS.filmDoors,
+  };
+  if (!remote || typeof remote !== 'object') return out;
+  if (typeof remote.updated === 'string' && remote.updated.trim()) out.updated = remote.updated.trim();
+  out.lunarx.api = cleanUrl(remote.lunarx?.api, true) ?? out.lunarx.api;
+  out.lunarx.referer = cleanUrl(remote.lunarx?.referer) ?? out.lunarx.referer;
+  out.flixcloud.origin = cleanUrl(remote.flixcloud?.origin, true) ?? out.flixcloud.origin;
+  out.flixcloud.referer = cleanUrl(remote.flixcloud?.referer) ?? out.flixcloud.referer;
+  out.vixsrc.origin = cleanUrl(remote.vixsrc?.origin, true) ?? out.vixsrc.origin;
+  if (Array.isArray(remote.filmDoors)) {
+    const doors = remote.filmDoors.map(cleanDoor).filter(Boolean);
+    if (doors.length > 0) out.filmDoors = doors;
+  }
+  return out;
+}
+let endpointsCache = null;
+async function endpoints() {
+  if (endpointsCache && Date.now() - endpointsCache.at < endpointsCache.ttl) return endpointsCache.cfg;
+  try {
+    const res = await fetch(ENDPOINTS_URL, { cf: { cacheTtl: 6 * 3600, cacheEverything: true } });
+    if (!res.ok) throw new Error(`endpoints answered HTTP ${res.status}`);
+    const cfg = mergeEndpoints(await res.json());
+    endpointsCache = { cfg, at: Date.now(), ttl: ENDPOINTS_TTL_MS };
+    return cfg;
+  } catch {
+    const cfg = endpointsCache ? endpointsCache.cfg : DEFAULT_ENDPOINTS;
+    endpointsCache = { cfg, at: Date.now(), ttl: ENDPOINTS_RETRY_MS };
+    return cfg;
+  }
+}
 
 const F_TTL = {
   search: 15 * 60_000,
@@ -635,7 +722,8 @@ async function handleFmoviesPlayer(type, slug, url) {
   if (!target) return json({ error: 'not_found', slug }, 404);
   // No Worker-side knock: the iframe loads straight from the visitor's browser,
   // whose address the doors accept even when Cloudflare's egress is refused.
-  const sources = SERVERS.map((s) => doorSource(s, target));
+  const e = await endpoints();
+  const sources = e.filmDoors.map((s) => doorSource(s, target));
   return json({ type, slug, id: target.id, season: target.season, episode: target.episode, sources });
 }
 

@@ -77,6 +77,8 @@ final class MangaSources {
     private static final String DEFAULT = "default.v1";
     /** Set once the first-run manga setup popup is finished or dismissed. */
     private static final String ONBOARDING = "onboarding.v1";
+    /** When the setup (on/off switches, default) last changed, for the account sync. */
+    private static final String SETUP_AT = "setupAt.v1";
 
     /** The built-in repository's address. Not fetched: its files are in the APK. */
     static final String BUILTIN = "builtin://sekai";
@@ -103,6 +105,7 @@ final class MangaSources {
     private static boolean loaded;
     private static String defaultId = "";
     private static boolean onboardingDone = false;
+    private static long setupAt = 0L;
     private static final List<Repo> repos = new ArrayList<>();
 
     private MangaSources() {
@@ -249,6 +252,7 @@ final class MangaSources {
         SharedPreferences prefs = prefs();
         defaultId = prefs == null ? "" : prefs.getString(DEFAULT, "");
         onboardingDone = prefs != null && prefs.getBoolean(ONBOARDING, false);
+        setupAt = prefs == null ? 0L : prefs.getLong(SETUP_AT, 0L);
         String raw = prefs == null ? null : prefs.getString(KEY, null);
         if (raw != null && !raw.trim().isEmpty()) {
             try {
@@ -790,7 +794,120 @@ final class MangaSources {
         if (!on) throw new BadRepoException("Turn that source on before making it the default.");
         defaultId = wanted;
         persistDefault();
+        touchSetup();
         return state();
+    }
+
+    // ------------------------------------------------------------ account setup
+
+    /**
+     * The id the account's setup uses for a source, the same on the phone and
+     * the website: "mangafire" for the built-in catalogue, or
+     * "kei:<package>:<lang>" for a Keiyoushi extension (the website's id for
+     * the same source, e.g. "kei:en.mangadex:en").
+     */
+    static String canonicalId(Source source) {
+        if (source == null) return "";
+        if (source.isNative()) return "mangafire";
+        String pkg = source.pkg == null ? "" : source.pkg.trim();
+        String prefix = "eu.kanade.tachiyomi.extension.";
+        if (pkg.startsWith(prefix)) pkg = pkg.substring(prefix.length());
+        if (pkg.isEmpty()) return source.id;
+        String lang = source.lang == null ? "" : source.lang.trim().toLowerCase(java.util.Locale.ROOT);
+        if (lang.isEmpty()) lang = "all";
+        return "kei:" + pkg + ":" + lang;
+    }
+
+    private static String canonicalDefault() {
+        if (defaultId != null && !defaultId.isEmpty()) {
+            for (Source source : allSources()) {
+                if (source.id.equals(defaultId)) return canonicalId(source);
+            }
+        }
+        return "mangafire";
+    }
+
+    /** The setup in the account's shared form: default, enabled ids, when it last changed. */
+    static synchronized JSONObject setup() {
+        ensure(application);
+        JSONArray enabled = new JSONArray();
+        for (Source source : allSources()) {
+            if (source.enabled && !source.isNative()) enabled.put(canonicalId(source));
+        }
+        JSONObject out = new JSONObject();
+        try {
+            out.put("default", canonicalDefault());
+            out.put("enabled", enabled);
+            out.put("at", setupAt);
+        } catch (JSONException ignored) {
+            // Strings and a number only: this cannot happen.
+        }
+        return out;
+    }
+
+    /**
+     * Take the account's setup: the listed sources on, every other known one
+     * off, and the default when this phone has that source. Unknown ids stay
+     * off until their repository brings them in.
+     */
+    static synchronized JSONObject applySetup(String enabledJson, String wantedDefault, long at) throws Exception {
+        if (application == null) throw new IllegalStateException("no application context");
+        ensure(application);
+        Set<String> want = new java.util.HashSet<>();
+        if (enabledJson != null && !enabledJson.trim().isEmpty()) {
+            JSONArray list = new JSONArray(enabledJson);
+            for (int i = 0; i < list.length(); i++) {
+                String id = list.optString(i, "").trim();
+                if (!id.isEmpty()) want.add(id);
+            }
+        }
+        for (Repo repo : repos) {
+            if ("mihon".equals(repo.format)) {
+                // The index names the packages the canonical ids are built from.
+                try {
+                    ensureExtensions(repo);
+                } catch (Exception offline) {
+                    Log.w(TAG, "the extension index did not answer; only installed sources were set", offline);
+                }
+                for (int i = repo.sources.size() - 1; i >= 0; i--) {
+                    if (!want.contains(canonicalId(repo.sources.get(i)))) repo.sources.remove(i);
+                }
+                for (Extension extension : repo.extensions) {
+                    for (Source candidate : extension.sources) {
+                        if (want.contains(canonicalId(candidate))) enable(repo, candidate);
+                    }
+                }
+            } else {
+                for (Source source : repo.sources) {
+                    if (source.isNative()) continue;
+                    source.enabled = want.contains(canonicalId(source));
+                }
+            }
+        }
+        String target = wantedDefault == null ? "" : wantedDefault.trim();
+        defaultId = "";
+        if (!target.isEmpty() && !"mangafire".equals(target)) {
+            for (Source source : allSources()) {
+                if (source.enabled && canonicalId(source).equals(target)) {
+                    defaultId = source.id;
+                    break;
+                }
+            }
+        }
+        setupAt = at > 0L ? at : System.currentTimeMillis();
+        persist();
+        persistDefault();
+        keepDefaultValid();
+        SharedPreferences prefs = prefs();
+        if (prefs != null) prefs.edit().putLong(SETUP_AT, setupAt).apply();
+        return state();
+    }
+
+    /** Stamp a change made on this phone, so the account keeps the newer setup. */
+    private static void touchSetup() {
+        setupAt = System.currentTimeMillis();
+        SharedPreferences prefs = prefs();
+        if (prefs != null) prefs.edit().putLong(SETUP_AT, setupAt).apply();
     }
 
     /** Remember that the first-run setup popup is done, so it no longer shows. */
@@ -824,6 +941,7 @@ final class MangaSources {
                 if (!on && "mihon".equals(repo.format)) disable(repo, id);
                 persist();
                 keepDefaultValid();
+                touchSetup();
                 return state();
             }
             if (on && "mihon".equals(repo.format)) {
@@ -834,6 +952,7 @@ final class MangaSources {
                         enable(repo, source);
                         persist();
                         keepDefaultValid();
+                        touchSetup();
                         return state();
                     }
                 }

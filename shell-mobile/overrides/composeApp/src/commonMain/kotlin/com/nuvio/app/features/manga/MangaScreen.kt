@@ -94,6 +94,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -215,6 +216,8 @@ private sealed interface MangaRoute {
         val chapters: List<MangaChapter>,
         val index: Int,
         val startPage: Int = 0,
+        /** The position the title page knew; back hands it to the title while the fresh one loads. */
+        val resume: MangaPosition? = null,
         /** Carried through from the title page, so "back" still knows. */
         val fromLibrary: Boolean = false,
         /** Opened from the shared list; back returns there, not to home. */
@@ -274,6 +277,9 @@ internal fun MangaScreen(modifier: Modifier = Modifier) {
     // held here, above the route switch.
     val feed = remember { MangaFeed() }
     val positions = remember { mutableStateListOf<MangaPosition>() }
+    // The last position the open reader wrote, so "back" returns to the title
+    // page with the chapter and page the reader is actually on.
+    var readerPosition by remember { mutableStateOf<MangaPosition?>(null) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
@@ -412,18 +418,33 @@ internal fun MangaScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    // Reader -> title keeps the place: the route built here carries the last
+    // position the reader wrote (or the one the title already knew), so the
+    // title page offers "Continue Ch. X" instead of "Start Ch. 1". The shelf is
+    // asked once more right after for the row the debounced page write left.
+    fun backToTitle(current: MangaRoute.Reader) {
+        val known = readerPosition?.takeIf { it.id == current.id } ?: current.resume
+        route = MangaRoute.Title(
+            current.id,
+            current.title,
+            current.poster,
+            resume = known,
+            fromLibrary = current.fromLibrary,
+            fromSuggestions = current.fromSuggestions,
+        )
+        scope.launch {
+            val latest = runCatching { MangaApi.positions() }.getOrNull()
+                ?.firstOrNull { it.id == current.id } ?: return@launch
+            val open = route as? MangaRoute.Title ?: return@launch
+            if (open.id == current.id) route = open.copy(resume = latest)
+        }
+    }
+
     // A source's own results are one step in from the mixed list, so back is
     // that step - not leaving the app from a view the reader just opened.
     PlatformBackHandler(enabled = route != MangaRoute.Browse || feed.focusSource != null) {
         when (val current = route) {
-            is MangaRoute.Reader ->
-                route = MangaRoute.Title(
-                    current.id,
-                    current.title,
-                    current.poster,
-                    fromLibrary = current.fromLibrary,
-                    fromSuggestions = current.fromSuggestions,
-                )
+            is MangaRoute.Reader -> backToTitle(current)
             is MangaRoute.Source -> route = MangaRoute.Title(
                 current.id,
                 current.title,
@@ -519,6 +540,7 @@ internal fun MangaScreen(modifier: Modifier = Modifier) {
                     )
                 },
                 onRead = { chapters, index, page ->
+                    readerPosition = current.resume
                     route = MangaRoute.Reader(
                         id = current.id,
                         title = current.title,
@@ -526,6 +548,7 @@ internal fun MangaScreen(modifier: Modifier = Modifier) {
                         chapters = chapters,
                         index = index,
                         startPage = page,
+                        resume = current.resume,
                         fromLibrary = current.fromLibrary,
                         fromSuggestions = current.fromSuggestions,
                     )
@@ -548,21 +571,25 @@ internal fun MangaScreen(modifier: Modifier = Modifier) {
             is MangaRoute.Reader -> MangaReaderScreen(
                 route = current,
                 inLibrary = libraryIds.contains(current.id),
-                onBack = {
-                    route = MangaRoute.Title(
-                        current.id,
-                        current.title,
-                        current.poster,
-                        fromLibrary = current.fromLibrary,
-                        fromSuggestions = current.fromSuggestions,
-                    )
-                },
+                onBack = { backToTitle(current) },
+                onPosition = { readerPosition = it },
                 onHome = { route = MangaRoute.Browse },
                 onToggleLibrary = {
                     toggleLibrary(current.id, current.title, current.poster)
                 },
                 onChapter = { index, page ->
                     route = current.copy(index = index, startPage = page)
+                },
+                // A chapter the catalogue would not give: open the same title
+                // on the other source instead.
+                onOtherSource = { match ->
+                    route = MangaRoute.Title(
+                        id = match.id,
+                        title = match.title,
+                        poster = match.poster,
+                        fromLibrary = current.fromLibrary,
+                        fromSuggestions = current.fromSuggestions,
+                    )
                 },
             )
         }
@@ -1429,6 +1456,11 @@ private fun MangaTitleScreen(
     // A shelf can hand a position over, and so can the title itself: the reader
     // who arrives here from a search has no card to carry it.
     var saved by remember(id) { mutableStateOf(resume) }
+    // The linked-account sync above (and the reader's back hand-over) replaces
+    // the route's position while this screen is up; the page follows it.
+    LaunchedEffect(resume) {
+        if (resume != null) saved = resume
+    }
 
     // Where this title sits on MyAnimeList. Held here rather than inside the
     // tracking row because two things read it now — the row under the actions
@@ -3215,7 +3247,10 @@ private fun MangaReaderScreen(
     onHome: () -> Unit,
     onToggleLibrary: () -> Unit,
     onChapter: (index: Int, startPage: Int) -> Unit,
+    onPosition: (MangaPosition) -> Unit = {},
+    onOtherSource: (MangaOtherSource) -> Unit = {},
 ) {
+    val reportPosition by rememberUpdatedState(onPosition)
     val tokens = MaterialTheme.nuvio
     val platformContext = LocalPlatformContext.current
     val imageLoader = remember(platformContext) { coil3.SingletonImageLoader.get(platformContext) }
@@ -3391,8 +3426,23 @@ private fun MangaReaderScreen(
     // Coil's memory cache; the server keeps its own bounded page cache.
     LaunchedEffect(readingIndex, stripPages) {
         if (stripPages.isEmpty()) return@LaunchedEffect
-        val oldestKept = readingIndex + READER_CHAPTERS_KEPT_BEHIND
-        val dropped = stripPages.filter { it.chapterIndex > oldestKept }
+        if (stripPages.none { it.chapterIndex > readingIndex + READER_CHAPTERS_KEPT_BEHIND }) {
+            return@LaunchedEffect
+        }
+        // A fast fling through the seam is not the place to trim: dropping the
+        // chapters it jumped over re-seats the list, and that cancels the fling
+        // mid-swing, so the reader lands on the seam instead of past it. Wait
+        // until the scroll rests. This effect restarts whenever the chapter
+        // under the reader changes, so the last one to start is the one that
+        // runs when the fling stops, with the chapter on screen then.
+        snapshotFlow { listState.isScrollInProgress }.first { !it }
+        // Reading may have moved on while the fling ran: aim at what is on
+        // screen now, not at what was there when the wait began.
+        val live = strip.toList()
+        val liveIndex = live.getOrNull(listState.firstVisibleItemIndex * pagesPerItem)?.chapterIndex
+            ?: readingIndex
+        val oldestKept = liveIndex + READER_CHAPTERS_KEPT_BEHIND
+        val dropped = live.filter { it.chapterIndex > oldestKept }
         if (dropped.isEmpty()) return@LaunchedEffect
         // The page on screen, to put it back on top once the old chapters are
         // gone. LazyColumn keeps the first visible item in place by its key,
@@ -3402,7 +3452,7 @@ private fun MangaReaderScreen(
         // old index, and shows the page that many items further down: a jump
         // straight to the last pages of the next chapter. Ask for the anchor's
         // new index for the next measure instead.
-        val anchor = strip.getOrNull(listState.firstVisibleItemIndex * pagesPerItem)
+        val anchor = live.getOrNull(listState.firstVisibleItemIndex * pagesPerItem)
         val anchorOffset = listState.firstVisibleItemScrollOffset
         forgetReaderImages(imageLoader, dropped)
         for (i in strip.lastIndex downTo 0) {
@@ -3538,6 +3588,25 @@ private fun MangaReaderScreen(
             }
     }
 
+    // The same title on the reader's other enabled sources, looked up only when
+    // the catalogue's own pages fail to load (and only for a catalogue title:
+    // an extension title has no second place to go). Mirrors the website's
+    // findMangaOnSources.
+    var otherFound by remember { mutableStateOf<List<MangaOtherSource>?>(null) }
+    var otherLooking by remember { mutableStateOf(false) }
+    LaunchedEffect(error != null, route.id) {
+        if (error == null || route.id.contains(':')) {
+            otherFound = null
+            otherLooking = false
+            return@LaunchedEffect
+        }
+        otherLooking = true
+        otherFound = runCatching {
+            otherSourceMatches(route.title, route.id, MangaApi.search(query = route.title, page = 1).items)
+        }.getOrNull() ?: emptyList()
+        otherLooking = false
+    }
+
     // Every place the reader stops is a position written down — against the
     // chapter that page is in, which at the seam is not the chapter the strip
     // was anchored on. The old shape delayed *inside* the collector, so a fling
@@ -3551,17 +3620,17 @@ private fun MangaReaderScreen(
             .distinctUntilChanged()
             .collect { index ->
                 val at = strip.getOrNull(index * pagesPerItem) ?: return@collect
-                MangaApi.savePosition(
-                    MangaPosition(
-                        id = route.id,
-                        title = route.title,
-                        poster = route.poster,
-                        chapter = at.chapterId,
-                        number = at.number,
-                        page = at.pageIndex,
-                        pages = at.chapterPages,
-                    ),
+                val position = MangaPosition(
+                    id = route.id,
+                    title = route.title,
+                    poster = route.poster,
+                    chapter = at.chapterId,
+                    number = at.number,
+                    page = at.pageIndex,
+                    pages = at.chapterPages,
                 )
+                reportPosition(position)
+                MangaApi.savePosition(position)
             }
     }
 
@@ -3699,6 +3768,59 @@ private fun MangaReaderScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Retry chapter")
                         }
+                        if (!route.id.contains(':')) {
+                            Spacer(Modifier.height(10.dp))
+                            when {
+                                otherLooking -> Text(
+                                    text = "Looking for this title on your other manga sources…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.colors.textMuted,
+                                )
+                                otherFound.isNullOrEmpty() -> Text(
+                                    text = "No enabled source has this title yet. Enable more in Settings → Manga sources.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.colors.textMuted,
+                                )
+                                else -> {
+                                    Text(
+                                        text = "Read pages from another source:",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.colors.textMuted,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    otherFound.orEmpty().forEach { match ->
+                                        OutlinedButton(
+                                            onClick = { onOtherSource(match) },
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                        ) {
+                                            Text(
+                                                text = "${match.source} · ${match.title}",
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // The end of the newest chapter: nothing continues below,
+                    // so say the reader is current instead of leaving a bare
+                    // "Back to the title" under the last page.
+                    if (!loading && error == null && nextIndex < 0 && strip.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "You are up to date.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Ch. " + route.chapters.getOrNull(readingIndex)?.number.orEmpty() +
+                                " is the newest chapter. New chapters arrive on the title page.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.colors.textMuted,
+                        )
+                        Spacer(Modifier.height(4.dp))
                     }
                     // The strip already runs on into the next chapter, so the
                     // button for it is only for a reader who wants it *now* —

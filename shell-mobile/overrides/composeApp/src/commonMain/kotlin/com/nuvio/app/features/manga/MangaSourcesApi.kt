@@ -258,6 +258,7 @@ internal object MangaSourcesApi {
             }
             state = state.copy(busy = null)
             load()
+            com.nuvio.app.core.sync.MangaSourcesSync.onChanged()
             answer
         } catch (e: Exception) {
             state = state.copy(busy = null)
@@ -284,6 +285,8 @@ internal object MangaSourcesApi {
                 default = answer.default,
                 onboarded = answer.onboarded,
             )
+            // The account keeps the setup this phone now has.
+            com.nuvio.app.core.sync.MangaSourcesSync.onChanged()
             null
         } catch (e: Exception) {
             state = state.copy(busy = null)
