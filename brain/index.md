@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-22T03:47:23.717Z._
+_Auto-generated. Last updated 2026-12-22T04:27:11.405Z._
 
 - [account-carries-manga-shelf-and-mal](pages/account-carries-manga-shelf-and-mal.md) — category: ? | status: ? | The account's per-profile settings blob (v5) carries two fork fields: `manga_library`, the JSON that `MangaApi.library()` returns, and `mal_
 - [account-settings-push-is-three-args](pages/account-settings-push-is-three-args.md) — category: ? | status: ? | This app uses a Nuvio Supabase project whose `sync_push_profile_settings_blob` has exactly three parameters: `p_platform`, `p_profile_id`, `
@@ -27,6 +27,7 @@ _Auto-generated. Last updated 2026-12-22T03:47:23.717Z._
 - [manga-search-sections](pages/manga-search-sections.md) — category: ? | status: ? | A keyword search asks every enabled source and the server answers one interleaved list, each card tagged with `source`, `sourceName` and (ne
 - [manga-signer-one-answer-per-request](pages/manga-signer-one-answer-per-request.md) — category: ? | status: ? | Opening a manga sometimes answered `upstream http 403`, and tapping back in usually worked. The signer page parked every answer in one share
 - [mangafire-api-v2-encrypted](pages/mangafire-api-v2-encrypted.md) — category: concept | tags: [manga, mangafire, api, 404, signer] | Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted. The signing key belongs to the current site build: when the
+- [mangafire-signer-auto-repair](pages/mangafire-signer-auto-repair.md) — category: decision | tags: [ci, mangafire, signer, github-actions] | `.github/workflows/mangafire-repair.yml` runs daily at 05:47 UTC (30 min after the live canary) and on `workflow_dispatch`.
 - [non-reader-ui-lag-fast-build](pages/non-reader-ui-lag-fast-build.md) — category: decision | tags: [phone, performance, compose, coil, navigation] | The app felt laggy outside the reader (Home, Library, Settings, Manga) while the reader was fine. Three things helped, in order of size:
 - [old-clients-retired-ci-on-github](pages/old-clients-retired-ci-on-github.md) — category: decision | tags: [retirement, ci, keystore] | On 2026-12-20 the old clients and the old web bundle were removed: `android/` (WebView shell 1.0.42), `mobile/` (Flutter app), `server/clien
 - [phone-anime-offline-downloads](pages/phone-anime-offline-downloads.md) — category: decision | tags: [anime, offline, downloads, phone] | An anime episode is an HLS chain behind the relay, so it cannot be saved with a plain download. The phone saves it whole and plays it from i
