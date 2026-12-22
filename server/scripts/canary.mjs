@@ -67,8 +67,8 @@ check('endpoints', async () => {
   if (!isHttps(merged.flixcloud.referer)) bad.push('flixcloud.referer');
   if (!isHttps(merged.vixsrc.origin)) bad.push('vixsrc.origin');
   for (const door of merged.filmDoors) {
-    if (!isHttps(door.origin) || !isHttps(door.referer)) bad.push(`filmDoors[${door.id}]`);
-    if (!String(door.player || '').includes('{id}')) bad.push(`filmDoors[${door.id}].player`);
+    if (!door.id || !isHttps(door.movie) || !isHttps(door.tv)) bad.push(`filmDoors[${door.id || '?'}]`);
+    else if (!door.movie.includes('{id}') || !door.tv.includes('{id}')) bad.push(`filmDoors[${door.id}].templates`);
   }
   if (!merged.filmDoors.length) bad.push('filmDoors (empty)');
   if (bad.length) throw new Error(`not usable: ${bad.join(', ')}`);
