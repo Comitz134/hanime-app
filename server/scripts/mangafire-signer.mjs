@@ -4,6 +4,10 @@
 //   node server/scripts/mangafire-signer.mjs            check, and repair when broken
 //   node server/scripts/mangafire-signer.mjs --check    check only (exit 1 when broken)
 //   node server/scripts/mangafire-signer.mjs --repair   re-vendor from the live site, then check
+//   add --browser to do the requests from a real Chrome on mangafire.to (headed;
+//   under xvfb in CI) when Cloudflare challenges a plain HTTP client, e.g. on a
+//   GitHub runner. The scheduled workflow .github/workflows/mangafire-repair.yml
+//   runs `--repair --browser` daily and opens a pull request with new files.
 //
 // MangaFire's API v2 signs every listing request with a `vrf` token minted by
 // its own polyfill chunk, and encrypts the answer. The token belongs to the
@@ -530,7 +534,8 @@ function makePageFetch(cdp, sessionId) {
     for (const [name, value] of Object.entries(init.headers || {})) headers[name] = String(value);
     const expr = `(async () => {
       try {
-        const res = await fetch(${JSON.stringify(String(url))}, { headers: ${JSON.stringify(headers)}, credentials: 'include' });
+        // same-origin (mangafire.to) requests carry the cf_clearance cookie; the CDN chunks need no cookie, and 'include' would fail their CORS answer (access-control-allow-origin: *).
+        const res = await fetch(${JSON.stringify(String(url))}, { headers: ${JSON.stringify(headers)}, credentials: 'same-origin' });
         const buf = new Uint8Array(await res.arrayBuffer());
         let binary = '';
         for (let i = 0; i < buf.length; i += 0x8000) binary += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
@@ -557,15 +562,15 @@ function makePageFetch(cdp, sessionId) {
 }
 
 /**
- * Check the signer from a real Chrome: load mangafire.to (a browser passes
- * the Cloudflare challenge that stops a plain HTTP client from a datacenter
- * IP), then make the one signed API call from inside that page, where the
- * cf_clearance cookie is. The signer itself runs here in Node.
+ * Open a real Chrome on mangafire.to and wait until Cloudflare lets the page
+ * load. A browser passes the challenge that stops a plain HTTP client from a
+ * datacenter IP (a GitHub runner). Returns `{ fetchImpl, close }`: fetchImpl
+ * makes requests from inside that page, where the cf_clearance cookie is.
  *
  * `headless: false` is the default because that is the mode known to pass;
- * the workflow runs it under xvfb. Returns checkSigner's result.
+ * the workflows run it under xvfb.
  */
-export async function checkSignerInBrowser(signerFile, { browserPath = '', headless = false, challengeMs = 35_000 } = {}) {
+export async function openBrowserPage({ browserPath = '', headless = false, challengeMs = 35_000 } = {}) {
   const exe = browserPath || process.env.SEKAI_CANARY_BROWSER || findBrowser();
   if (!exe) throw new Error('no Chrome or Edge binary found for the browser check');
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sekai-mf-browser-'));
@@ -583,6 +588,13 @@ export async function checkSignerInBrowser(signerFile, { browserPath = '', headl
   if (headless) args.unshift('--headless=new');
   const child = spawn(exe, args, { stdio: 'ignore' });
   let cdp = null;
+  const close = async () => {
+    if (cdp) cdp.close();
+    cdp = null;
+    try { child.kill(); } catch (e) { /* already gone */ }
+    await sleep(400);
+    try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) { /* temp dir */ }
+  };
   try {
     const wsUrl = await waitForDevtools(userDataDir, child, 25_000);
     cdp = makeCdp(wsUrl);
@@ -607,12 +619,28 @@ export async function checkSignerInBrowser(signerFile, { browserPath = '', headl
       if (title && !/just a moment|performing security/i.test(title)) break;
       if (Date.now() > deadline) throw new Error(`Cloudflare kept the browser on "${title || 'a blank page'}" for mangafire.to`);
     }
-    return await checkSigner(signerFile, { fetchImpl: makePageFetch(cdp, sessionId) });
+    return {
+      fetchImpl: makePageFetch(cdp, sessionId),
+      evaluate: (expression, awaitPromise = false) => evaluateInPage(cdp, sessionId, expression, awaitPromise),
+      close,
+    };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}
+
+/**
+ * Check the signer from a real Chrome: load mangafire.to, then make the one
+ * signed API call from inside that page, where the cf_clearance cookie is.
+ * The signer itself runs here in Node. Returns checkSigner's result.
+ */
+export async function checkSignerInBrowser(signerFile, options = {}) {
+  const page = await openBrowserPage(options);
+  try {
+    return await checkSigner(signerFile, { fetchImpl: page.fetchImpl });
   } finally {
-    if (cdp) cdp.close();
-    try { child.kill(); } catch (e) { /* already gone */ }
-    await sleep(400);
-    try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) { /* temp dir */ }
+    await page.close();
   }
 }
 
@@ -816,26 +844,19 @@ export async function repair({ repo = REPO, log = () => {}, fetchImpl = fetch } 
 // ----------------------------------------------------------------------- cli
 
 function usage() {
-  console.log(`usage: node server/scripts/mangafire-signer.mjs [--check | --repair]
+  console.log(`usage: node server/scripts/mangafire-signer.mjs [--check | --repair] [--browser]
 
   (no flag)   check the vendored signer; if it is broken, repair it from the live site
   --check     only check; exit 1 when broken, change nothing
   --repair    re-vendor from the live site even when the check passes
+  --browser   open mangafire.to in a real Chrome (headed; under xvfb in CI) and do
+              the requests from inside that page, for a network Cloudflare challenges
   --help      show this text`);
 }
 
-async function main() {
-  const args = new Set(process.argv.slice(2));
-  if (args.has('--help') || args.has('-h')) {
-    usage();
-    return;
-  }
-  const checkOnly = args.has('--check');
-  const force = args.has('--repair');
-  const siteFile = path.join(REPO, TARGETS[0]);
-
+async function run({ checkOnly, force, fetchImpl, siteFile }) {
   console.log(`mangafire-signer: checking ${TARGETS[0]} ...`);
-  const first = await checkSigner(siteFile);
+  const first = await checkSigner(siteFile, { fetchImpl });
   if (first.ok) {
     console.log(
       `mangafire-signer: OK — HTTP ${first.status}, build ${first.build ?? 'unknown'}, first title "${first.first}"`,
@@ -857,7 +878,7 @@ async function main() {
   }
 
   try {
-    const result = await repair({ log: (m) => console.log('mangafire-signer: ' + m) });
+    const result = await repair({ fetchImpl, log: (m) => console.log('mangafire-signer: ' + m) });
     console.log(
       `mangafire-signer: repaired — now HTTP ${result.status}, build ${result.build ?? 'unknown'}, first title "${result.first}"`,
     );
@@ -867,6 +888,29 @@ async function main() {
   } catch (e) {
     console.error(`mangafire-signer: repair failed — ${e?.message ?? e}`);
     process.exitCode = 1;
+  }
+}
+
+async function main() {
+  const args = new Set(process.argv.slice(2));
+  if (args.has('--help') || args.has('-h')) {
+    usage();
+    return;
+  }
+  const checkOnly = args.has('--check');
+  const force = args.has('--repair');
+  const browser = args.has('--browser');
+  const siteFile = path.join(REPO, TARGETS[0]);
+
+  let page = null;
+  if (browser) {
+    console.log('mangafire-signer: opening mangafire.to in a browser ...');
+    page = await openBrowserPage();
+  }
+  try {
+    await run({ checkOnly, force, fetchImpl: page ? page.fetchImpl : fetch, siteFile });
+  } finally {
+    if (page) await page.close();
   }
 }
 

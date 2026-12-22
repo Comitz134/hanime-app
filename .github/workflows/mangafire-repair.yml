@@ -1,0 +1,89 @@
+name: MangaFire signer repair
+
+# Runs daily, after the live canary, and by hand: re-vendor the MangaFire signer
+# from the live site in a real Chrome (headed under xvfb — a runner IP is
+# challenged by Cloudflare), check the new module against the live API, and open
+# a pull request with the new signer files. When the vendored signer is still
+# the current build, the repair writes the same bytes and nothing happens.
+#
+# After merge: deploy the website (site/public carries one copy) and the next
+# phone release picks up the other (the app's asset).
+
+on:
+  schedule:
+    - cron: "47 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: mangafire-repair
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    name: Repair the MangaFire signer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Repair the vendored signer from the live site
+        run: |
+          if command -v xvfb-run >/dev/null 2>&1; then
+            xvfb-run -a --server-args="-screen 0 1280x900x24" node server/scripts/mangafire-signer.mjs --repair --browser
+          else
+            node server/scripts/mangafire-signer.mjs --repair --browser
+          fi
+
+      - name: Open a pull request with the new signer files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          files="site/public/js/mangafire-polyfill.js shell-mobile/overrides/androidApp/src/main/assets/mangafire-polyfill.js"
+          if git diff --quiet -- $files; then
+            echo "The vendored signer matches the live site. Nothing to change."
+            exit 0
+          fi
+
+          build="$(sed -n 's#^// site-build: ##p' site/public/js/mangafire-polyfill.js | head -1)"
+          chunk="$(sed -n 's#^// signer-chunk: ##p' site/public/js/mangafire-polyfill.js | head -1)"
+          branch="mangafire-signer-repair-${build:-unknown}"
+          title="Update the MangaFire signer to ${chunk:-the live build} (site build ${build:-unknown})"
+          body="$(cat <<EOF
+          MangaFire shipped a new site build, so the vendored v2 signer was rebuilt
+          from the live chunks and checked against the live API by the daily
+          \`mangafire-repair\` workflow (run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
+
+          - site build: \`${build:-unknown}\`
+          - signer chunk: \`${chunk:-unknown}\`
+
+          Files:
+          - \`site/public/js/mangafire-polyfill.js\` (website; deploy after merge)
+          - \`shell-mobile/overrides/androidApp/src/main/assets/mangafire-polyfill.js\` (phone asset; the next phone release picks it up)
+
+          The run checked the new module before writing it: sign, fetch and decrypt
+          a real listing, and read the first title back.
+          EOF
+          )"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$branch"
+          git add $files
+          git commit -m "$title" -m "Re-vendored from the live site by the scheduled repair workflow; candidate checked against the live API before writing."
+          git push --force origin "$branch"
+
+          open="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --title "$title" --body "$body"
+            echo "Updated pull request #$open."
+          else
+            gh pr create --base main --head "$branch" --title "$title" --body "$body"
+          fi
