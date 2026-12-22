@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [manga, sources, website, keiyoushi, cloudflare]
 created: "2026-12-20T03:11:07"
-updated: "2026-12-22T03:36:15"
+updated: "2026-12-22T04:42:21"
 ---
 
 <!-- compiled_truth -->
@@ -54,4 +54,10 @@ MangaFire's own pages still cannot load on a Worker (mfcdn rejects `Cf-Worker`; 
   kind: evidence
   summary: "Asura Scans title page threw 'Cannot read properties of undefined (reading slug)': host passed a plain {url,title} to fetchMangaUpdate, extensions expect SManga.memo ({}); fixed with smangaRef(). Also Asura answers a page GET without browser Accept with a Cloudflare challenge: host retries once with browser Accept on challenge HTML (MangaPill CDN serves HTML to Accept: text/html, so the default stays unset). Verified Overgeared 354 ch, 24 pages, webp image via live Worker"
   source: "2026-12-22 asura fix, node harness against production Worker"
+  affects: [website-manga-sources]
+
+- time: 2026-12-22T04:42:21
+  kind: evidence
+  summary: "The live canary now runs site/public/js/manga-sources.js in Node against the production Worker (manga-read.mjs); 2026-12-22 run: MangaDex ch 4, 20 pages, jpeg ~1 MB; MangaPill Berserk ch 386, 24 pages, jpeg 260462 B; Asura title Overgeared 354 chapters; Asura ch 353, 24 pages, webp 233660 B"
+  source: canary run 50974178399
   affects: [website-manga-sources]
