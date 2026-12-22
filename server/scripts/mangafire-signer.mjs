@@ -599,7 +599,12 @@ export async function checkSignerInBrowser(signerFile, { browserPath = '', headl
     for (;;) {
       await sleep(1500);
       title = await evaluateInPage(cdp, sessionId, 'document.title').catch(() => '');
-      if (title && !/just a moment|attention required|performing security/i.test(title)) break;
+      // The firewall block page depends on the runner's IP address; waiting
+      // does not clear it. Say so, so a red run is not read as a site change.
+      if (/attention required/i.test(title)) {
+        throw new Error('Cloudflare firewall blocked this runner IP ("Attention Required! | Cloudflare") for mangafire.to — re-run the job; the signer was not checked');
+      }
+      if (title && !/just a moment|performing security/i.test(title)) break;
       if (Date.now() > deadline) throw new Error(`Cloudflare kept the browser on "${title || 'a blank page'}" for mangafire.to`);
     }
     return await checkSigner(signerFile, { fetchImpl: makePageFetch(cdp, sessionId) });
