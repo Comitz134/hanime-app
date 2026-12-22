@@ -26,6 +26,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -419,6 +420,194 @@ export async function checkSigner(signerFile, { fetchImpl = fetch } = {}) {
     return { ok: true, status: res.status, build: res.headers.get('x-build') || null, count, first };
   } catch (e) {
     return { ok: false, status: res.status, reason: `could not read the answer: ${e?.message ?? e}` };
+  }
+}
+
+// ------------------------------------------------------- the browser check
+
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** A Chrome or Edge binary on this machine, for the browser check. */
+export function findBrowser() {
+  const candidates = process.platform === 'win32'
+    ? [
+      'C:/Program Files/Google/Chrome/Application/chrome.exe',
+      'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+      'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+      'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+    ]
+    : process.platform === 'darwin'
+      ? [
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      ]
+      : [
+        '/usr/bin/google-chrome',
+        '/usr/bin/google-chrome-stable',
+        '/opt/google/chrome/chrome',
+        '/usr/bin/chromium',
+        '/usr/bin/chromium-browser',
+        '/usr/bin/microsoft-edge',
+      ];
+  return candidates.find((file) => fs.existsSync(file)) || '';
+}
+
+/** Wait until Chrome writes its DevTools port file, then return the browser socket URL. */
+async function waitForDevtools(userDataDir, child, timeoutMs) {
+  const portFile = path.join(userDataDir, 'DevToolsActivePort');
+  const deadline = Date.now() + timeoutMs;
+  let exited = null;
+  child.once('exit', (code) => { exited = code; });
+  while (Date.now() < deadline) {
+    if (exited !== null) throw new Error(`the browser exited before it was ready (code ${exited})`);
+    try {
+      const lines = fs.readFileSync(portFile, 'utf8').split(/\r?\n/);
+      const port = Number(lines[0]);
+      const wsPath = lines[1];
+      if (port > 0 && wsPath) return `ws://127.0.0.1:${port}${wsPath}`;
+    } catch (e) {
+      // not written yet
+    }
+    await sleep(150);
+  }
+  throw new Error('the browser did not open its DevTools port in time');
+}
+
+/** A tiny DevTools Protocol client over Node's own WebSocket (no packages). */
+function makeCdp(wsUrl) {
+  if (typeof WebSocket !== 'function') {
+    throw new Error(`this Node (${process.version}) has no WebSocket; run the browser check on Node 22 or newer`);
+  }
+  const ws = new WebSocket(wsUrl);
+  const pending = new Map();
+  let nextId = 1;
+  ws.addEventListener('message', (event) => {
+    let msg;
+    try {
+      msg = JSON.parse(event.data);
+    } catch (e) {
+      return;
+    }
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(msg.error.message || 'DevTools error'));
+      else resolve(msg.result);
+    }
+  });
+  const ready = new Promise((resolve, reject) => {
+    ws.addEventListener('open', () => resolve());
+    ws.addEventListener('error', () => reject(new Error('the DevTools socket failed')));
+  });
+  const send = async (method, params = {}, sessionId) => {
+    await ready;
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`DevTools ${method} timed out`));
+      }, 30_000);
+      pending.set(id, {
+        resolve: (value) => { clearTimeout(timer); resolve(value); },
+        reject: (error) => { clearTimeout(timer); reject(error); },
+      });
+      ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  };
+  return { send, close: () => { try { ws.close(); } catch (e) { /* already closed */ } } };
+}
+
+async function evaluateInPage(cdp, sessionId, expression, awaitPromise = false) {
+  const res = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise }, sessionId);
+  if (res && res.exceptionDetails) throw new Error(res.exceptionDetails.text || 'page script failed');
+  return res && res.result ? res.result.value : undefined;
+}
+
+/** A fetch for checkSigner that runs inside the loaded mangafire.to page. */
+function makePageFetch(cdp, sessionId) {
+  return async (url, init = {}) => {
+    const headers = {};
+    for (const [name, value] of Object.entries(init.headers || {})) headers[name] = String(value);
+    const expr = `(async () => {
+      try {
+        const res = await fetch(${JSON.stringify(String(url))}, { headers: ${JSON.stringify(headers)}, credentials: 'include' });
+        const buf = new Uint8Array(await res.arrayBuffer());
+        let binary = '';
+        for (let i = 0; i < buf.length; i += 0x8000) binary += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+        const out = {};
+        for (const name of ['content-type', 'x-enc', 'x-build']) out[name] = res.headers.get(name);
+        return JSON.stringify({ status: res.status, statusText: res.statusText, headers: out, body: btoa(binary) });
+      } catch (e) {
+        return JSON.stringify({ error: String((e && e.message) || e) });
+      }
+    })()`;
+    const raw = await evaluateInPage(cdp, sessionId, expr, true);
+    const data = JSON.parse(raw);
+    if (data.error) throw new Error(`page request failed: ${data.error}`);
+    const outHeaders = new Headers();
+    for (const [name, value] of Object.entries(data.headers || {})) {
+      if (value !== null && value !== undefined) outHeaders.set(name, value);
+    }
+    return new Response(Buffer.from(data.body, 'base64'), {
+      status: data.status,
+      statusText: data.statusText || '',
+      headers: outHeaders,
+    });
+  };
+}
+
+/**
+ * Check the signer from a real Chrome: load mangafire.to (a browser passes
+ * the Cloudflare challenge that stops a plain HTTP client from a datacenter
+ * IP), then make the one signed API call from inside that page, where the
+ * cf_clearance cookie is. The signer itself runs here in Node.
+ *
+ * `headless: false` is the default because that is the mode known to pass;
+ * the workflow runs it under xvfb. Returns checkSigner's result.
+ */
+export async function checkSignerInBrowser(signerFile, { browserPath = '', headless = false, challengeMs = 35_000 } = {}) {
+  const exe = browserPath || process.env.SEKAI_CANARY_BROWSER || findBrowser();
+  if (!exe) throw new Error('no Chrome or Edge binary found for the browser check');
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sekai-mf-browser-'));
+  const args = [
+    '--remote-debugging-port=0',
+    `--user-data-dir=${userDataDir}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-blink-features=AutomationControlled',
+    '--window-size=1280,900',
+    '--lang=en-US',
+    'about:blank',
+  ];
+  if (process.platform !== 'win32') args.unshift('--no-sandbox');
+  if (headless) args.unshift('--headless=new');
+  const child = spawn(exe, args, { stdio: 'ignore' });
+  let cdp = null;
+  try {
+    const wsUrl = await waitForDevtools(userDataDir, child, 25_000);
+    cdp = makeCdp(wsUrl);
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    await cdp.send('Page.enable', {}, sessionId);
+    await cdp.send('Runtime.enable', {}, sessionId);
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: "Object.defineProperty(navigator, 'webdriver', { get: () => undefined });",
+    }, sessionId);
+    await cdp.send('Page.navigate', { url: ORIGIN + '/' }, sessionId);
+    const deadline = Date.now() + challengeMs;
+    let title = '';
+    for (;;) {
+      await sleep(1500);
+      title = await evaluateInPage(cdp, sessionId, 'document.title').catch(() => '');
+      if (title && !/just a moment|attention required|performing security/i.test(title)) break;
+      if (Date.now() > deadline) throw new Error(`Cloudflare kept the browser on "${title || 'a blank page'}" for mangafire.to`);
+    }
+    return await checkSigner(signerFile, { fetchImpl: makePageFetch(cdp, sessionId) });
+  } finally {
+    if (cdp) cdp.close();
+    try { child.kill(); } catch (e) { /* already gone */ }
+    await sleep(400);
+    try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) { /* temp dir */ }
   }
 }
 

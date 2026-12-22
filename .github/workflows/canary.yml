@@ -27,4 +27,11 @@ jobs:
 
       - name: Run the live canary
         working-directory: server
-        run: npm run canary
+        run: |
+          # MangaFire challenges a plain HTTP client from a runner IP; the
+          # check then uses the installed Chrome, headed under xvfb.
+          if command -v xvfb-run >/dev/null 2>&1; then
+            xvfb-run -a --server-args="-screen 0 1280x900x24" npm run canary
+          else
+            npm run canary
+          fi

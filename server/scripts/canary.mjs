@@ -13,9 +13,11 @@
 //               is https (a broken file here would reach every client on its
 //               next refresh, so it is checked before the things it names)
 //   mangafire   the vendored v2 signer still signs and decrypts a real listing
-//               (a new site build retires the old chunk: `key_retired`). On a
-//               network Cloudflare challenges (a GitHub runner) the live API
-//               cannot be reached, so the check compares the vendored file
+//               (a new site build retires the old chunk: `key_retired`). A
+//               plain HTTP client from a datacenter IP (a GitHub runner) is
+//               challenged by Cloudflare, so the call is then made from a
+//               real Chrome that loaded mangafire.to (headed, under xvfb in
+//               CI); if no browser can start, the vendored file is compared
 //               with the signer chunk of the web build the manifest names,
 //               read through the website Worker.
 //   lunarx      the episodes list answers with rows
@@ -27,7 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_ENDPOINTS, ENDPOINTS_URL, mergeEndpoints } from '../src/endpoints.mjs';
-import { checkSigner, checkSignerBuild, TARGETS } from './mangafire-signer.mjs';
+import { checkSigner, checkSignerBuild, checkSignerInBrowser, TARGETS } from './mangafire-signer.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.resolve(HERE, '..');
@@ -96,11 +98,29 @@ check('mangafire', async () => {
   // A retired key answers with JSON (`key_retired`); an HTML challenge page
   // is Cloudflare refusing this network, and says nothing about the signer.
   if (!isChallenge(result.reason)) throw new Error(result.reason || 'the signer check failed');
-  // Cloudflare challenges a datacenter IP (a GitHub runner). The live API is
-  // out of reach, so compare the vendored signer with the web build the site
-  // ships now; a new signer chunk is what retires the old key.
-  const built = await checkSignerBuild(signerFile);
-  return built.detail;
+  // Cloudflare challenges a plain HTTP client from a datacenter IP (a GitHub
+  // runner). A real Chrome passes it: load mangafire.to and make the signed
+  // API call from that page. The workflow runs this under xvfb.
+  let browserError = '';
+  let viaBrowser = null;
+  try {
+    viaBrowser = await checkSignerInBrowser(signerFile);
+  } catch (e) {
+    browserError = e?.message ?? String(e);
+  }
+  if (viaBrowser) {
+    if (viaBrowser.ok) return `live in browser · build=${viaBrowser.build ?? 'unknown'} · first=${viaBrowser.first ?? '?'}`;
+    if (!isChallenge(viaBrowser.reason)) throw new Error(viaBrowser.reason || 'the browser signer check failed');
+    browserError = viaBrowser.reason;
+  }
+  // Last resort when no browser can start: compare the vendored signer with
+  // the web build the site ships now (the manifest via the website Worker).
+  try {
+    const built = await checkSignerBuild(signerFile);
+    return `${built.detail}; browser check: ${browserError}`;
+  } catch (e) {
+    throw new Error(`live API challenged; browser check: ${browserError}; manifest check: ${e?.message ?? e}`);
+  }
 });
 
 check('lunarx', async () => {
