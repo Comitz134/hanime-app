@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [manga, mangafire, api, 404, signer]
 created: "2026-12-18T02:22:10"
-updated: "2026-12-22T00:49:17"
+updated: "2026-12-22T00:51:14"
 ---
 
 <!-- compiled_truth -->
@@ -134,4 +134,10 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
   kind: note
   summary: "Released phone 2.0.20 (versionCode 220) and GitHub release v2.0.20 (app.hanime.shell-220.apk, sha256 6f7eef32..., 128200983 bytes); website polyfill rebuilt for build a41e8de0."
   source: "publish-apk.mjs, publish-github.mjs 2026-12-22"
+  affects: [mangafire-api-v2-encrypted]
+
+- time: 2026-12-22T00:51:14
+  kind: evidence
+  summary: "Production site deployed (mf-signer-revert-prod-20261222a, published true): /js/mangafire-polyfill.js serves the a41e8de0 build (371106 bytes, marker present, same hash as preview), /api/manga/signer.js returns 404, /js/manga-api.js has no signer route, home 200."
+  source: "sites deploy + inspect, curl production 2026-12-22"
   affects: [mangafire-api-v2-encrypted]
