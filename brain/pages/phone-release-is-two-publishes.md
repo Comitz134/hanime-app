@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [release, phone, github]
 created: "2026-10-21T02:06:28"
-updated: "2026-12-20T01:23:24"
+updated: "2026-12-22T02:54:50"
 updated: "2026-12-19T21:01:58"
 ---
 
@@ -128,4 +128,10 @@ is why `AGENTS.md` states the rule twice.
   kind: evidence
   summary: "2.0.13 tested as an in-place update on 52070e9f through the app's own updater: installed app.hanime.shell 2.0.12 showed Atualização disponível v2.0.13, downloaded 122 MB, asked once to allow installs from Nuvio, then installed in place. Result: versionCode 213, versionName 2.0.13, firstInstallTime unchanged (2026-12-19 20:57:49), lastUpdateTime 2026-12-20 01:22:01, and Continue Watching still showed Fool Night and World Trigger. The rotated key's update path works."
   source: "adb 52070e9f, in-app updater, dumpsys package"
+  affects: [phone-release-is-two-publishes]
+
+- time: 2026-12-22T02:54:50
+  kind: evidence
+  summary: "2.0.21 (221) published: publish-apk wrote app.hanime.shell-221.apk, publish-github created v2.0.21; latest version.json names 221, sha256 9d618c6f7fe21d6e; build 14m52s, host tests MangaProgressSyncTest 8, MangaOtherSourcesTest 5, MangaSourcesSyncTest 7, MangaShelfTest 6, MangaShelfLineTest 5 all pass"
+  source: 2026-12-22 release 2.0.21
   affects: [phone-release-is-two-publishes]

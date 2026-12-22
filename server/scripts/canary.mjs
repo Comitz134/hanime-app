@@ -35,6 +35,14 @@ function check(name, run) {
   CHECKS.push({ name, run });
 }
 
+/** A check this network cannot answer (Cloudflare challenges datacenter IPs): not a failure. */
+class Blocked extends Error {}
+
+/** True when an upstream answer is Cloudflare's bot challenge page rather than the site. */
+function isChallenge(text) {
+  return /Just a moment|cf-chl|challenge-platform|Attention Required|cf-browser-verification/i.test(String(text || ''));
+}
+
 function isHttps(value) {
   return typeof value === 'string' && value.startsWith('https://') && value.length > 8;
 }
@@ -83,7 +91,14 @@ check('mangafire', async () => {
   const signerFile = path.join(REPO, TARGETS[0]);
   if (!fs.existsSync(signerFile)) throw new Error(`${TARGETS[0]} is missing`);
   const result = await checkSigner(signerFile);
-  if (!result.ok) throw new Error(result.reason || 'the signer check failed');
+  if (!result.ok) {
+    // A retired key answers with JSON (`key_retired`); an HTML challenge page
+    // is Cloudflare refusing this network, and says nothing about the signer.
+    if (isChallenge(result.reason)) {
+      throw new Blocked('Cloudflare challenge on this network; the signer was not checked');
+    }
+    throw new Error(result.reason || 'the signer check failed');
+  }
   return `build=${result.build ?? 'unknown'} · first=${result.first ?? '?'}`;
 });
 
@@ -131,32 +146,49 @@ for (const item of CHECKS) {
   const started = Date.now();
   try {
     const detail = await item.run();
-    results.push({ name: item.name, ok: true, detail: detail || '', ms: Date.now() - started });
+    results.push({ name: item.name, ok: true, blocked: false, detail: detail || '', ms: Date.now() - started });
   } catch (error) {
+    const blocked = error instanceof Blocked;
     results.push({
       name: item.name,
-      ok: false,
+      ok: blocked,
+      blocked,
       detail: error?.message ?? String(error),
       ms: Date.now() - started,
     });
   }
 }
 
+const label = (row) => (row.blocked ? 'BLOCKED' : row.ok ? 'PASS' : 'FAIL');
 const lines = results.map((row) =>
-  `${row.ok ? 'PASS' : 'FAIL'}  ${row.name.padEnd(10)}  ${row.detail}  (${row.ms} ms)`);
+  `${label(row).padEnd(7)} ${row.name.padEnd(10)}  ${row.detail}  (${row.ms} ms)`);
 const failed = results.filter((row) => !row.ok);
+const blocked = results.filter((row) => row.blocked);
+const passed = results.filter((row) => row.ok && !row.blocked);
+const verdict = failed.length
+  ? `${failed.length} failed`
+  : blocked.length
+    ? `${passed.length} passed, ${blocked.length} blocked`
+    : 'all passed';
 const summary = [
-  `# Live canary — ${failed.length ? `${failed.length} failed` : 'all passed'}`,
+  `# Live canary — ${verdict}`,
   '',
   '| Check | Result | Detail | Time |',
   '| --- | --- | --- | --- |',
   ...results.map((row) =>
-    `| ${row.name} | ${row.ok ? 'pass' : '**fail**'} | ${String(row.detail).replace(/\|/g, '\\|')} | ${row.ms} ms |`),
+    `| ${row.name} | ${row.blocked ? 'blocked' : row.ok ? 'pass' : '**fail**'} | ${String(row.detail).replace(/\|/g, '\\|')} | ${row.ms} ms |`),
   '',
 ].join('\n');
 
 console.log(lines.join('\n'));
-console.log(failed.length ? `\n${failed.length} of ${results.length} checks failed.` : `\nAll ${results.length} checks passed.`);
+console.log('');
+if (failed.length) {
+  console.log(`${failed.length} of ${results.length} checks failed.`);
+} else if (blocked.length) {
+  console.log(`All ${passed.length} checks that could run passed; ${blocked.length} blocked from this network (${blocked.map((row) => row.name).join(', ')}).`);
+} else {
+  console.log(`All ${results.length} checks passed.`);
+}
 
 if (process.env.GITHUB_STEP_SUMMARY) {
   try {

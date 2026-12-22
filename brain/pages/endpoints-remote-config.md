@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [endpoints, config, anime, films, phone, website, server]
 created: "2026-12-22T02:32:43"
-updated: "2026-12-22T02:32:43"
+updated: "2026-12-22T02:54:50"
 ---
 
 <!-- compiled_truth -->
@@ -40,4 +40,10 @@ Provider addresses live in `config/endpoints.json` at the repo root and are serv
   kind: decision
   summary: "Provider endpoints come from config/endpoints.json, fetched from raw GitHub and merged over bundled defaults"
   source: "2026-12-22 follow-up items, commit pending"
+  affects: [endpoints-remote-config]
+
+- time: 2026-12-22T02:54:50
+  kind: evidence
+  summary: "config/endpoints.json is on main (raw URL 200); canary endpoints check passes (updated=2026-12-22, 7 film doors)"
+  source: 2026-12-22 release 2.0.21
   affects: [endpoints-remote-config]
