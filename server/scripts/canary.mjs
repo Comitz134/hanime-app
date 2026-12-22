@@ -24,12 +24,27 @@
 //   embeds      LunarX's 3rd-provider list names at least one embed
 //   flixcloud   the flixcloud origin answers at all
 //   vixsrc      the vixsrc origin answers at all
+//   mangadex    the real reading path on the website's own code (see below)
+//   mangapill   the real reading path on the website's own code
+//   asura-title Asura Scans' title page loads and lists chapters (it once
+//               threw "Cannot read properties of undefined (reading 'slug')"
+//               and the listing checks did not see it)
+//   asura-read  the real reading path on the website's own code
+//
+// The manga checks (mangadex, mangapill, asura-title, asura-read) import the
+// website's own site/public/js/manga-sources.js in Node with location.origin
+// set to the live site (see manga-read.mjs), so every request goes through the
+// website Worker exactly as it does in a browser. A read check takes the first
+// popular title of the source, loads its title page, asks the first chapter
+// for its page list, and downloads the first page; the bytes must sniff as an
+// image (JPEG, PNG, WebP, GIF or AVIF) and be at least 1 KiB.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_ENDPOINTS, ENDPOINTS_URL, mergeEndpoints } from '../src/endpoints.mjs';
 import { checkSigner, checkSignerBuild, checkSignerInBrowser, TARGETS } from './mangafire-signer.mjs';
+import { openSiteMangaSources, sniffImage, SITE_ORIGIN } from './manga-read.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.resolve(HERE, '..');
@@ -162,6 +177,93 @@ check('vixsrc', async () => {
   return `${live.vixsrc.origin} answered HTTP ${res.status}`;
 });
 
+// ------------------------------------------------------ the manga reading path
+
+let mangaRead = null;
+function mangaReadModule() {
+  if (!mangaRead) mangaRead = openSiteMangaSources(SITE_ORIGIN);
+  return mangaRead;
+}
+
+/** One source entry from the extension repository, loaded once per run. */
+const sourceEntries = new Map();
+function readEntry(id) {
+  if (!sourceEntries.has(id)) {
+    sourceEntries.set(id, (async () => {
+      const { mod } = await mangaReadModule();
+      const entry = await mod.sourceById(id);
+      if (!entry) throw new Error(`source ${id} is not in the extension repository`);
+      return { mod, entry };
+    })());
+  }
+  return sourceEntries.get(id);
+}
+
+/** First popular title of a source, loaded through its title page (once per run). */
+const firstTitles = new Map();
+function firstTitle(id) {
+  if (!firstTitles.has(id)) {
+    firstTitles.set(id, (async () => {
+      const { mod, entry } = await readEntry(id);
+      const list = await mod.extPopular(entry, 1);
+      const first = list.items[0];
+      if (!first) throw new Error('the popular list is empty');
+      const title = await mod.extMangaTitle(entry, first.rawUrl, first.title);
+      if (!title.chapters.length) throw new Error(`"${title.details.title}" listed no chapters`);
+      return { mod, entry, title };
+    })());
+  }
+  return firstTitles.get(id);
+}
+
+/** Popular → title page → first chapter's page list → first page, as an image. */
+async function readOneSource(id) {
+  const { mod, entry, title } = await firstTitle(id);
+  const chapter = title.chapters[0];
+  const pages = await mod.extPages(entry, chapter);
+  if (!pages.length) {
+    throw new Error(`"${title.details.title}" chapter ${chapter.number || chapter.name || '?'} has no pages`);
+  }
+  const image = await mod.extPageImage(entry, pages[0]);
+  const type = sniffImage(image.bytes);
+  if (!type) {
+    const head = Array.from(image.bytes.slice(0, 8)).map((x) => x.toString(16).padStart(2, '0')).join(' ');
+    throw new Error(
+      `the first page of "${title.details.title}" is not an image (content-type ${image.type || '?'}, starts ${head || 'empty'})`,
+    );
+  }
+  if (image.bytes.length < 1024) {
+    throw new Error(`the first page of "${title.details.title}" is only ${image.bytes.length} bytes`);
+  }
+  return `"${title.details.title}" · ch ${chapter.number || '?'} · ${pages.length} pages · ${type.replace('image/', '')} ${image.bytes.length} B`;
+}
+
+const READ_TIMEOUT_MS = 120_000;
+function withLimit(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)} s`)), ms);
+      timer.unref?.();
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+for (const source of [
+  { check: 'mangadex', id: 'kei:all.mangadex:en' },
+  { check: 'mangapill', id: 'kei:en.mangapill:en' },
+]) {
+  check(source.check, () => withLimit(readOneSource(source.id), READ_TIMEOUT_MS, `${source.check} read`));
+}
+
+check('asura-title', () => withLimit((async () => {
+  const { title } = await firstTitle('kei:en.asurascans:en');
+  return `"${title.details.title}" · ${title.chapters.length} chapters`;
+})(), READ_TIMEOUT_MS, 'asura-title'));
+
+check('asura-read', () => withLimit(readOneSource('kei:en.asurascans:en'), READ_TIMEOUT_MS, 'asura-read'));
+
 const results = [];
 for (const item of CHECKS) {
   const started = Date.now();
@@ -178,8 +280,12 @@ for (const item of CHECKS) {
   }
 }
 
+if (mangaRead) {
+  try { (await mangaRead).close(); } catch (e) { /* temp dir */ }
+}
+
 const lines = results.map((row) =>
-  `${row.ok ? 'PASS' : 'FAIL'}  ${row.name.padEnd(10)}  ${row.detail}  (${row.ms} ms)`);
+  `${row.ok ? 'PASS' : 'FAIL'}  ${row.name.padEnd(13)}  ${row.detail}  (${row.ms} ms)`);
 const failed = results.filter((row) => !row.ok);
 const summary = [
   `# Live canary — ${failed.length ? `${failed.length} failed` : 'all passed'}`,
