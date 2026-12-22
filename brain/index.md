@@ -1,6 +1,6 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-22T02:54:50.733Z._
+_Auto-generated. Last updated 2026-12-22T03:36:15.669Z._
 
 - [account-carries-manga-shelf-and-mal](pages/account-carries-manga-shelf-and-mal.md) — category: ? | status: ? | The account's per-profile settings blob (v5) carries two fork fields: `manga_library`, the JSON that `MangaApi.library()` returns, and `mal_
 - [account-settings-push-is-three-args](pages/account-settings-push-is-three-args.md) — category: ? | status: ? | This app uses a Nuvio Supabase project whose `sync_push_profile_settings_blob` has exactly three parameters: `p_platform`, `p_profile_id`, `

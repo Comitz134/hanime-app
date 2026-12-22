@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [manga, sources, website, keiyoushi, cloudflare]
 created: "2026-12-20T03:11:07"
-updated: "2026-12-22T02:32:46"
+updated: "2026-12-22T03:36:15"
 ---
 
 <!-- compiled_truth -->
@@ -48,4 +48,10 @@ MangaFire's own pages still cannot load on a Worker (mfcdn rejects `Cf-Worker`; 
   kind: decision
   summary: "The website source setup syncs with the phone through the account blob manga_sources field (newer at wins)"
   source: "2026-12-22 follow-up items, commit pending"
+  affects: [website-manga-sources]
+
+- time: 2026-12-22T03:36:15
+  kind: evidence
+  summary: "Asura Scans title page threw 'Cannot read properties of undefined (reading slug)': host passed a plain {url,title} to fetchMangaUpdate, extensions expect SManga.memo ({}); fixed with smangaRef(). Also Asura answers a page GET without browser Accept with a Cloudflare challenge: host retries once with browser Accept on challenge HTML (MangaPill CDN serves HTML to Accept: text/html, so the default stays unset). Verified Overgeared 354 ch, 24 pages, webp image via live Worker"
+  source: "2026-12-22 asura fix, node harness against production Worker"
   affects: [website-manga-sources]

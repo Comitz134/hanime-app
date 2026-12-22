@@ -200,7 +200,7 @@ function checkForNewSigner() {
       const m = await fetchManifestChunk();
       if (signer && m.chunk === signerBuild) return false;
       const { runtimeSource, polyfillSource } = await fetchChunks(m.url);
-      const { text } = buildVendored(runtimeSource, polyfillSource, m.chunk);
+      const { text } = buildVendored(runtimeSource, polyfillSource, m.chunk, m.chunk);
       const mod = await importBundle(text);
       if (!usableSigner(mod)) return false;
       if (!(await probeSigner(mod))) return false;

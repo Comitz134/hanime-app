@@ -17,6 +17,7 @@
 // would collide with the rest of the website bundle inside esbuild).
 // If mangafire rotates their build, re-vendor this file from their chunks.
 // site-build: 607508c07bc44ee06ba8bee282b69e3b
+// signer-chunk: polyfill-mxy2bjt1CEwLrmJN.js
 const mfMod = (() => {
 const __rt = (() => {
 var e=Object.create,t=Object.defineProperty,n=Object.getOwnPropertyDescriptor,r=Object.getOwnPropertyNames,i=Object.getPrototypeOf,a=Object.prototype.hasOwnProperty,o=(e,t)=>()=>(t||(e((t={exports:{}}).exports,t,t.exports),e=null),t.exports),s=(e,n)=>{let r=Object.setPrototypeOf({},null);for(var i in e)t(r,i,{get:e[i],enumerable:!0});return n&1||t(r,Symbol.toStringTag,{value:`Module`}),n&2?r:Object.preventExtensions(r)},c=(e,i,o,s)=>{if(i&&typeof i==`object`||typeof i==`function`)for(let c of r(i))!a.call(e,c)&&c!==o&&(s=n(i,c),t(e,c,{get:s&&s.get&&!s.configurable?s.get:()=>i[c],enumerable:!s||s.enumerable}));return e},l=(n,r,o)=>(o=n==null?{}:e(i(n)),c(r||!n||!n.ep||!a.call(n,`default`)?t(o,`default`,{value:n,enumerable:!0}):o,n));return { n: s };

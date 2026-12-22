@@ -37,6 +37,10 @@ const DEFAULT_ENABLED = ['kei:all.mangadex:en', 'kei:en.mangapill:en'];
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+// What a browser sends for a page load. Extension bundles often set only
+// origin, referer and user-agent; some sites (Asura Scans) answer a missing or
+// `*/*` Accept with a Cloudflare challenge instead of the page.
+const BROWSER_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7';
 const CALL_TIMEOUT_MS = 35_000;
 
 /* ------------------------------------------------------------------ storage */
@@ -540,12 +544,12 @@ function makeHost(entry) {
       for (const [name, value] of Object.entries(init.headers || {})) {
         if (value !== undefined && value !== null) headers[String(name)] = String(value);
       }
+      const hasAccept = Object.keys(headers).some((name) => name.toLowerCase() === 'accept');
       const hostName = target.hostname;
       const jar = cookieJar.get(hostName);
       const hasCookieHeader = Object.keys(headers).some((name) => name.toLowerCase() === 'cookie');
-      if (jar && jar.size && !hasCookieHeader) {
-        headers.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
-      }
+      const jarCookie = () => (jar && jar.size ? [...jar].map(([k, v]) => `${k}=${v}`).join('; ') : '');
+      if (jar && jar.size && !hasCookieHeader) headers.cookie = jarCookie();
       let body = '';
       if (init.body !== undefined && init.body !== null && method !== 'GET' && method !== 'HEAD') {
         if (typeof init.body === 'string') body = utf8ToBase64(init.body);
@@ -553,28 +557,45 @@ function makeHost(entry) {
         else if (init.body instanceof ArrayBuffer) body = bytesToBase64(new Uint8Array(init.body));
         else body = utf8ToBase64(String(init.body));
       }
-      const res = await fetch(apiUrl('/api/manga/proxy'), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ url: target.href, method, headers, body }),
-      });
-      let data = null;
-      try {
-        data = await res.json();
-      } catch (e) {
-        data = null;
+      const post = async (sendHeaders) => {
+        const res = await fetch(apiUrl('/api/manga/proxy'), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ url: target.href, method, headers: sendHeaders, body }),
+        });
+        let data = null;
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = null;
+        }
+        if (!res.ok || !data || typeof data.status !== 'number') {
+          throw new Error((data && data.message) || `Source request failed (HTTP ${res.status}).`);
+        }
+        return data;
+      };
+      const finalUrlOf = (data) => data.url || target.href;
+      const finalHostOf = (data) => {
+        try {
+          return new URL(finalUrlOf(data)).hostname;
+        } catch (e) {
+          return hostName;
+        }
+      };
+      let data = await post(headers);
+      let bytes = base64ToBytes(data.body);
+      if (method === 'GET' && !hasAccept && isChallengeAnswer(data, bytes)) {
+        // Cloudflare challenges a page request that has no browser Accept
+        // header (Asura Scans does). Retry once as a browser page load; the
+        // challenge's cookies (__cf_bm and friends) go with the retry.
+        cookieJarAdd(cookieJar, finalHostOf(data), data.setCookies);
+        const retryHeaders = { ...headers, accept: BROWSER_ACCEPT };
+        if (!hasCookieHeader && jarCookie()) retryHeaders.cookie = jarCookie();
+        data = await post(retryHeaders);
+        bytes = base64ToBytes(data.body);
       }
-      if (!res.ok || !data || typeof data.status !== 'number') {
-        throw new Error((data && data.message) || `Source request failed (HTTP ${res.status}).`);
-      }
-      const finalUrl = data.url || target.href;
-      let finalHost = hostName;
-      try {
-        finalHost = new URL(finalUrl).hostname;
-      } catch (e) {
-        finalHost = hostName;
-      }
-      cookieJarAdd(cookieJar, finalHost, data.setCookies);
+      const finalUrl = finalUrlOf(data);
+      cookieJarAdd(cookieJar, finalHostOf(data), data.setCookies);
       const outHeaders = {};
       for (const [name, value] of Object.entries(data.headers || {})) outHeaders[String(name).toLowerCase()] = value;
       return {
@@ -582,10 +603,25 @@ function makeHost(entry) {
         url: finalUrl,
         headers: outHeaders,
         setCookies: Array.isArray(data.setCookies) ? data.setCookies : [],
-        body: base64ToBytes(data.body),
+        body: bytes,
       };
     },
   };
+}
+
+/** True when an answer is Cloudflare's bot challenge page, not the site's own page. */
+function isChallengeAnswer(data, bytes) {
+  const status = Number(data && data.status) || 0;
+  if (status !== 403 && status !== 503) return false;
+  const type = String((data && data.headers && data.headers['content-type']) || '').toLowerCase();
+  if (type && !type.includes('text/html')) return false;
+  let head = '';
+  try {
+    head = new TextDecoder().decode(bytes.subarray(0, 4096));
+  } catch (e) {
+    head = '';
+  }
+  return /Just a moment|challenge-platform|cf-chl|Attention Required/i.test(head);
 }
 
 function withTimeout(promise, ms, label) {
@@ -733,13 +769,28 @@ export async function extSearch(entryOrId, query, page = 1) {
   return { items, hasNext: !!(result && result.hasNext) };
 }
 
+/**
+ * A manga reference shaped like an extension's own SManga. Sources keep data
+ * in `memo` (Asura Scans reads `memo.slug` first), so it must be an object even
+ * when empty; an omitted `memo` throws inside the bundle.
+ */
+function smangaRef(url, title = '') {
+  return {
+    url: String(url || ''),
+    title: String(title || ''),
+    status: 0,
+    initialized: false,
+    memo: {},
+  };
+}
+
 /** Details and chapter list for one title, in the website's manga shapes. */
 export async function extMangaTitle(entryOrId, mangaUrl, titleHint = '') {
   const entry = await resolveEntry(entryOrId);
   const source = await getMangaSource(entry);
   const hint = String(titleHint || '').trim();
   const result = await withTimeout(
-    source.fetchMangaUpdate({ url: mangaUrl, title: hint }, [], true, true),
+    source.fetchMangaUpdate(smangaRef(mangaUrl, hint), [], true, true),
     CALL_TIMEOUT_MS,
     `${entry.name} title`,
   );

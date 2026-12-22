@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [manga, mangafire, api, 404, signer]
 created: "2026-12-18T02:22:10"
-updated: "2026-12-22T02:32:45"
+updated: "2026-12-22T03:36:15"
 ---
 
 <!-- compiled_truth -->
@@ -158,4 +158,10 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
   kind: evidence
   summary: "Vendored MangaFire signer rebuilt by mangafire-signer.mjs --repair for site build 607508c07bc44ee06ba8bee282b69e3b (chunk polyfill-mxy2bjt1CEwLrmJN.js); canonical check passes; daily canary now watches it"
   source: "2026-12-22 follow-up items, commit pending"
+  affects: [mangafire-api-v2-encrypted]
+
+- time: 2026-12-22T03:36:15
+  kind: evidence
+  summary: "Vendored files now carry // signer-chunk: <polyfill chunk> next to // site-build: <__build> (buildVendored 4th arg; repair writes it; website updater caller passes chunk); repair 2026-12-22 03:45Z rebuilt both copies for chunk polyfill-mxy2bjt1CEwLrmJN.js, build 607508c07bc44ee06ba8bee282b69e3b"
+  source: 2026-12-22 canary mangafire gap fix
   affects: [mangafire-api-v2-encrypted]

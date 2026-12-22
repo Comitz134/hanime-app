@@ -59,9 +59,10 @@ const PROBE_RE =
  *
  * `build` is the polyfill chunk file name the bundle was built from; it is
  * written as a marker so a later visit can tell which chunk the signer in use
- * came from.
+ * came from. `chunk`, when given, is written as a second marker (the repo
+ * script records it too, and the canary reads it).
  */
-export function buildVendored(runtimeSource, polyfillSource, build = null) {
+export function buildVendored(runtimeSource, polyfillSource, build = null, chunk = null) {
   const runtime = String(runtimeSource ?? '');
   const polyfill = String(polyfillSource ?? '');
 
@@ -97,7 +98,7 @@ export function buildVendored(runtimeSource, polyfillSource, build = null) {
   }
 
   const header = `// mangafire-polyfill.js — vendored from mangafire.to in the browser (site build ${build ?? 'unknown'}).\n`;
-  const marker = build ? `// site-build: ${build}\n` : '';
+  const marker = `${build ? `// site-build: ${build}\n` : ''}${chunk ? `// signer-chunk: ${chunk}\n` : ''}`;
   const text = `${header}${marker}const mfMod = (() => {\nconst __rt = (() => {\n${runtimeBody}\n})();\nconst e = __rt.n;\n${body}\n})();\n\nexport default mfMod;\n`;
   return { text, runtimeImport, exports: polyfillExports.map((e) => e.exported) };
 }

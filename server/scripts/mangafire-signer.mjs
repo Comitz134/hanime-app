@@ -35,6 +35,13 @@ const REPO = path.resolve(SERVER, '..');
 export const ORIGIN = 'https://mangafire.to';
 export const API_PATH = '/api/v2';
 
+// The CDN manifest names the signer chunk of the build shipped now (the same
+// file the website's own updater reads). The website Worker's manga proxy
+// can read it from a network Cloudflare challenges (a GitHub runner), while
+// the live API stays out of reach there.
+export const MANIFEST_URL = 'https://s.mfcdn.nl/build/mf24/manifest.json';
+export const SITE_ORIGIN = process.env.SEKAI_SITE_ORIGIN || 'https://sekai-v0ij29.freebuff.site';
+
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 15_000;
@@ -119,7 +126,7 @@ const PROBE_RE =
  *   TypeError it returns at run time, because esbuild refuses to parse an
  *   assignment to a const in the same scope. Only the probe body changes.
  */
-export function buildVendored(runtimeSource, polyfillSource, build = null) {
+export function buildVendored(runtimeSource, polyfillSource, build = null, chunk = null) {
   const runtime = String(runtimeSource ?? '');
   const polyfill = String(polyfillSource ?? '');
 
@@ -155,8 +162,10 @@ export function buildVendored(runtimeSource, polyfillSource, build = null) {
   }
 
   // The build hash is part of the file so the phone can tell whether its
-  // bundled copy is still the live build and only fetch when it is not.
-  const marker = build ? `// site-build: ${build}\n` : '';
+  // bundled copy is still the live build and only fetch when it is not. The
+  // chunk name tells the canary which chunk the file was built from, so it
+  // can compare against the manifest without the live API.
+  const marker = `${build ? `// site-build: ${build}\n` : ''}${chunk ? `// signer-chunk: ${chunk}\n` : ''}`;
   const text = `${HEADER}${marker}const mfMod = (() => {\nconst __rt = (() => {\n${runtimeBody}\n})();\nconst e = __rt.n;\n${body}\n})();\n\nexport default mfMod;\n`;
   return { text, runtimeImport, exports: polyfillExports.map((e) => e.exported) };
 }
@@ -413,6 +422,128 @@ export async function checkSigner(signerFile, { fetchImpl = fetch } = {}) {
   }
 }
 
+// ------------------------------------------------------- the web build check
+
+function decodeBase64Text(value) {
+  const binary = atob(String(value || ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * GET one URL through the website Worker's manga proxy. mangafire.to and
+ * s.mfcdn.nl answer a GitHub runner with a Cloudflare challenge, but the
+ * Worker can read the asset CDN (s.mfcdn.nl); the origin refuses Worker
+ * requests to the site itself, which is why only the manifest and chunks go
+ * this way.
+ */
+async function fetchViaSite(fetchImpl, siteOrigin, targetUrl, accept = '*/*') {
+  const res = await fetchImpl(`${siteOrigin}/api/manga/proxy`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ url: targetUrl, method: 'GET', headers: { accept, 'user-agent': UA } }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch (e) {
+    data = null;
+  }
+  if (!res.ok || !data || typeof data.status !== 'number') {
+    throw new Error(`the website Worker proxy answered HTTP ${res.status}${data && data.message ? ` (${data.message})` : ''}`);
+  }
+  const headers = {};
+  for (const [name, value] of Object.entries(data.headers || {})) headers[String(name).toLowerCase()] = value;
+  return { status: data.status, headers, text: decodeBase64Text(data.body) };
+}
+
+/** The signer chunk named by the build manifest, e.g. `polyfill-mx…js`, and its URL. */
+export function parseManifest(manifest) {
+  const entries = manifest && typeof manifest === 'object' ? Object.values(manifest) : [];
+  const entry =
+    entries.find((e) => e && e.name === 'polyfill' && typeof e.file === 'string') ||
+    entries.find((e) => e && typeof e.file === 'string' && /(^|\/)polyfill-[A-Za-z0-9_-]+\.js$/.test(e.file));
+  if (!entry) throw new Error('the build manifest names no polyfill chunk');
+  const chunk = entry.file.split('/').pop();
+  if (!/^polyfill-[A-Za-z0-9_-]+\.js$/.test(chunk)) throw new Error('unexpected signer chunk name: ' + entry.file);
+  return { chunk, url: new URL(entry.file, MANIFEST_URL).href };
+}
+
+/**
+ * Check the vendored signer without the live API: compare it with the web
+ * build the site ships now. The manifest names the build's signer chunk; when
+ * that is not the chunk the vendored file was built from, the site has moved
+ * on and the old key is on its way out. Used when Cloudflare challenges the
+ * live API from this network (a GitHub runner).
+ *
+ * Returns `{ ok: true, chunk, detail }`, or throws with the reason.
+ */
+export async function checkSignerBuild(signerFile, { fetchImpl = fetch, siteOrigin = SITE_ORIGIN } = {}) {
+  const vendor = fs.readFileSync(signerFile, 'utf8');
+  const build = /^\/\/ site-build: ([A-Za-z0-9._-]+)\s*$/m.exec(vendor)?.[1] ?? null;
+  const vendoredChunk = /^\/\/ signer-chunk: (polyfill-[A-Za-z0-9_-]+\.js)\s*$/m.exec(vendor)?.[1] ?? null;
+
+  const manifestRes = await fetchViaSite(fetchImpl, siteOrigin, MANIFEST_URL, 'application/json');
+  if (manifestRes.status !== 200) {
+    throw new Error(`the build manifest answered HTTP ${manifestRes.status} through the website Worker`);
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(manifestRes.text);
+  } catch (e) {
+    throw new Error('the build manifest is not JSON');
+  }
+  const current = parseManifest(manifest);
+
+  if (vendoredChunk && vendoredChunk !== current.chunk) {
+    // Which side is behind? The CDN caches the manifest for up to four hours,
+    // so right after a repair it can still name the previous build's chunk.
+    // The chunks' Last-Modified times tell the two apart.
+    const mine = await fetchViaSite(fetchImpl, siteOrigin, new URL(vendoredChunk, current.url).href);
+    const theirs = await fetchViaSite(fetchImpl, siteOrigin, current.url);
+    const mineAt = Date.parse(mine.headers['last-modified'] || '');
+    const theirsAt = Date.parse(theirs.headers['last-modified'] || '');
+    if (mine.status === 200 && theirs.status === 200 && Number.isFinite(mineAt) && Number.isFinite(theirsAt) && mineAt > theirsAt) {
+      return {
+        ok: true,
+        chunk: vendoredChunk,
+        detail: `chunk=${vendoredChunk} (manifest still cached at the older ${current.chunk}; the vendored chunk is newer)`,
+      };
+    }
+    throw new Error(
+      `MangaFire ships signer chunk ${current.chunk}; the vendored signer is from ${vendoredChunk}`
+      + `${mine.status === 200 ? '' : ` (no longer served: HTTP ${mine.status})`}`
+      + ' — run: node server/scripts/mangafire-signer.mjs --repair',
+    );
+  }
+
+  // Same chunk (or a file from before the chunk marker existed): rebuild the
+  // module from the manifest's chunks and compare the exact text.
+  const polyRes = await fetchViaSite(fetchImpl, siteOrigin, current.url);
+  if (polyRes.status !== 200) throw new Error(`${current.chunk} answered HTTP ${polyRes.status} through the website Worker`);
+  const imp = /^import\s*\{[^}]*\}\s*from\s*["']([^"']+)["']/.exec(polyRes.text);
+  if (!imp) throw new Error(`${current.chunk} has no runtime import — chunk layout changed`);
+  const runtimeUrl = new URL(imp[1], current.url).href;
+  const rtRes = await fetchViaSite(fetchImpl, siteOrigin, runtimeUrl);
+  if (rtRes.status !== 200) {
+    throw new Error(`${runtimeUrl.split('/').pop()} answered HTTP ${rtRes.status} through the website Worker`);
+  }
+  const built = buildVendored(rtRes.text, polyRes.text, build, vendoredChunk ? current.chunk : null);
+  if (built.text !== vendor) {
+    throw new Error(
+      `the vendored signer does not match the chunks of the current web build (${current.chunk})`
+      + ' — run: node server/scripts/mangafire-signer.mjs --repair',
+    );
+  }
+  return {
+    ok: true,
+    chunk: current.chunk,
+    detail: `chunk=${current.chunk} · build=${build ?? 'unknown'} · vendored signer matches the current web build (live API not reachable from this network)`,
+  };
+}
+
 // ------------------------------------------------------------------- the repair
 
 /** Fetch the home page and the current signer chunks it names. */
@@ -466,7 +597,8 @@ export async function validateCandidate(text, { fetchImpl = fetch } = {}) {
  */
 export async function repair({ repo = REPO, log = () => {}, fetchImpl = fetch } = {}) {
   const sources = await fetchSignerSources({ fetchImpl, log });
-  const built = buildVendored(sources.runtimeSource, sources.polyfillSource, sources.build);
+  const chunk = sources.polyfillUrl.split('/').pop();
+  const built = buildVendored(sources.runtimeSource, sources.polyfillSource, sources.build, chunk);
   log(`built candidate (runtime import ${built.runtimeImport}, exports ${built.exports.join(', ')})`);
 
   const candidate = await validateCandidate(built.text, { fetchImpl });

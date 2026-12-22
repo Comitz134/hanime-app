@@ -13,7 +13,11 @@
 //               is https (a broken file here would reach every client on its
 //               next refresh, so it is checked before the things it names)
 //   mangafire   the vendored v2 signer still signs and decrypts a real listing
-//               (a new site build retires the old chunk: `key_retired`)
+//               (a new site build retires the old chunk: `key_retired`). On a
+//               network Cloudflare challenges (a GitHub runner) the live API
+//               cannot be reached, so the check compares the vendored file
+//               with the signer chunk of the web build the manifest names,
+//               read through the website Worker.
 //   lunarx      the episodes list answers with rows
 //   embeds      LunarX's 3rd-provider list names at least one embed
 //   flixcloud   the flixcloud origin answers at all
@@ -23,7 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_ENDPOINTS, ENDPOINTS_URL, mergeEndpoints } from '../src/endpoints.mjs';
-import { checkSigner, TARGETS } from './mangafire-signer.mjs';
+import { checkSigner, checkSignerBuild, TARGETS } from './mangafire-signer.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.resolve(HERE, '..');
@@ -34,9 +38,6 @@ const CHECKS = [];
 function check(name, run) {
   CHECKS.push({ name, run });
 }
-
-/** A check this network cannot answer (Cloudflare challenges datacenter IPs): not a failure. */
-class Blocked extends Error {}
 
 /** True when an upstream answer is Cloudflare's bot challenge page rather than the site. */
 function isChallenge(text) {
@@ -91,15 +92,15 @@ check('mangafire', async () => {
   const signerFile = path.join(REPO, TARGETS[0]);
   if (!fs.existsSync(signerFile)) throw new Error(`${TARGETS[0]} is missing`);
   const result = await checkSigner(signerFile);
-  if (!result.ok) {
-    // A retired key answers with JSON (`key_retired`); an HTML challenge page
-    // is Cloudflare refusing this network, and says nothing about the signer.
-    if (isChallenge(result.reason)) {
-      throw new Blocked('Cloudflare challenge on this network; the signer was not checked');
-    }
-    throw new Error(result.reason || 'the signer check failed');
-  }
-  return `build=${result.build ?? 'unknown'} · first=${result.first ?? '?'}`;
+  if (result.ok) return `live · build=${result.build ?? 'unknown'} · first=${result.first ?? '?'}`;
+  // A retired key answers with JSON (`key_retired`); an HTML challenge page
+  // is Cloudflare refusing this network, and says nothing about the signer.
+  if (!isChallenge(result.reason)) throw new Error(result.reason || 'the signer check failed');
+  // Cloudflare challenges a datacenter IP (a GitHub runner). The live API is
+  // out of reach, so compare the vendored signer with the web build the site
+  // ships now; a new signer chunk is what retires the old key.
+  const built = await checkSignerBuild(signerFile);
+  return built.detail;
 });
 
 check('lunarx', async () => {
@@ -146,49 +147,32 @@ for (const item of CHECKS) {
   const started = Date.now();
   try {
     const detail = await item.run();
-    results.push({ name: item.name, ok: true, blocked: false, detail: detail || '', ms: Date.now() - started });
+    results.push({ name: item.name, ok: true, detail: detail || '', ms: Date.now() - started });
   } catch (error) {
-    const blocked = error instanceof Blocked;
     results.push({
       name: item.name,
-      ok: blocked,
-      blocked,
+      ok: false,
       detail: error?.message ?? String(error),
       ms: Date.now() - started,
     });
   }
 }
 
-const label = (row) => (row.blocked ? 'BLOCKED' : row.ok ? 'PASS' : 'FAIL');
 const lines = results.map((row) =>
-  `${label(row).padEnd(7)} ${row.name.padEnd(10)}  ${row.detail}  (${row.ms} ms)`);
+  `${row.ok ? 'PASS' : 'FAIL'}  ${row.name.padEnd(10)}  ${row.detail}  (${row.ms} ms)`);
 const failed = results.filter((row) => !row.ok);
-const blocked = results.filter((row) => row.blocked);
-const passed = results.filter((row) => row.ok && !row.blocked);
-const verdict = failed.length
-  ? `${failed.length} failed`
-  : blocked.length
-    ? `${passed.length} passed, ${blocked.length} blocked`
-    : 'all passed';
 const summary = [
-  `# Live canary — ${verdict}`,
+  `# Live canary — ${failed.length ? `${failed.length} failed` : 'all passed'}`,
   '',
   '| Check | Result | Detail | Time |',
   '| --- | --- | --- | --- |',
   ...results.map((row) =>
-    `| ${row.name} | ${row.blocked ? 'blocked' : row.ok ? 'pass' : '**fail**'} | ${String(row.detail).replace(/\|/g, '\\|')} | ${row.ms} ms |`),
+    `| ${row.name} | ${row.ok ? 'pass' : '**fail**'} | ${String(row.detail).replace(/\|/g, '\\|')} | ${row.ms} ms |`),
   '',
 ].join('\n');
 
 console.log(lines.join('\n'));
-console.log('');
-if (failed.length) {
-  console.log(`${failed.length} of ${results.length} checks failed.`);
-} else if (blocked.length) {
-  console.log(`All ${passed.length} checks that could run passed; ${blocked.length} blocked from this network (${blocked.map((row) => row.name).join(', ')}).`);
-} else {
-  console.log(`All ${results.length} checks passed.`);
-}
+console.log(failed.length ? `\n${failed.length} of ${results.length} checks failed.` : `\nAll ${results.length} checks passed.`);
 
 if (process.env.GITHUB_STEP_SUMMARY) {
   try {
