@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [manga, reader, memory, refresh, offline]
 created: "2026-12-19T21:49:20"
-updated: "2026-12-20T01:15:40"
+updated: "2026-12-22T00:49:17"
 ---
 
 <!-- compiled_truth -->
@@ -36,6 +36,13 @@ Reading about 200 chapters in one app run used to get slow and then crash: the c
 - Phone 52070e9f, debug `com.nuviodebug.com`: loopback `/manga/page` returned JPEG 200 (152,665 bytes) with `cache-control: no-store` both normal and `fresh=1&v=1`; the refresh sheet showed both options; refreshing page 1 and refreshing Ch. 83 closed the sheet and left Ch. 83 / 102 on screen with no crash.
 - Not checked: a full 200-chapter session on the phone. Shipped in phone 2.0.13 (213), signed with the same key as 2.0.12; source is in commit f1926c5.
 
+## Scroll anchoring when the strip changes
+
+- LazyColumn keeps the first visible item in place by its key, but its key map only covers about a hundred items around that item (`NearestItemsExtraItemCount` 100 plus the 30-item sliding window). A webtoon chapter is longer than that: when the trim effect removed a chapter of 123-168 pages from the front of the strip, the anchor key was outside the map, the list kept its old index, and it showed the page that many items further down - a jump of one chapter straight to the last pages of the next one. Reproduced on 52070e9f with "The Apocalypse-Level Death Knight Returns" (`0m1q9`, chapters 99-101 of 123/137/134 pages: `100|130` -> `101|129`).
+- The trim effect now records the page on screen and its scroll offset, removes the old chapters, then asks for the anchor's new index with `LazyListState.requestScrollToItem` (it sets the scroll position and clears the key anchor for the next measure). The list stays on the same page. A fling that crosses into the next chapter stops there, because `requestScrollToItem` cancels the scroll in progress; the reader continues from the top of the chapter. Verified on 2.0.20 (build 220): `100|130` -> `101|0` -> `101|13` -> `101|25`, and from chapter 99: `99|100` -> `100|4`, `100|118` -> `101|0`.
+- Opening a chapter at a saved page (`startPage`) had the same kind of problem: a scroll request made in the frame the pages arrive is clamped against the list as it was (the footer item alone, index 0), and the next measure holds on to that clamped item, so "Continue Ch. 101" opened at page 0. The route effect now waits until `listState.layoutInfo.totalItemsCount` shows the list has measured the added pages (up to 1.5 s), then calls `requestScrollToItem`. Verified on 2.0.20 build 220: "Continue Ch. 101" opened at the saved page 26/134 and the position stayed 26/134.
+- Known, not fixed: Back from the reader builds the title route without `resume`, so the title page then offers "Start Ch. 1" until it is reopened from the shelf; opening a MAL/AniList-linked title runs `AniList.syncProgress`, which writes page 0 when it moves a position forward.
+
 
 ## Timeline
 
@@ -61,4 +68,22 @@ Reading about 200 chapters in one app run used to get slow and then crash: the c
   kind: decision
   summary: "Released the bounded reader and refresh in phone 2.0.13 (213)"
   source: "publish-apk.mjs, publish-github.mjs, v2.0.13"
+  affects: [manga-reader-bounded-window-and-refresh]
+
+- time: 2026-12-22T00:17:21
+  kind: decision
+  summary: Record the scroll anchoring fixes for the reader strip trim and saved-page open
+  source: "phone 2.0.20 build 220 on 52070e9f, MangaScreen.kt"
+  affects: [manga-reader-bounded-window-and-refresh]
+
+- time: 2026-12-22T00:17:22
+  kind: evidence
+  summary: "Phone 52070e9f 2.0.20 build 220: trim no longer jumps (100|130 -> 101|0 -> 101|13 -> 101|25; was 101|129), 99 -> 100 -> 101 continuous, and Continue Ch. 101 opens at the saved page 26/134."
+  source: "adb 52070e9f, /manga/pos.json, sekai-220-fling.mjs"
+  affects: [manga-reader-bounded-window-and-refresh]
+
+- time: 2026-12-22T00:49:17
+  kind: note
+  summary: "Released phone 2.0.20 (versionCode 220) and GitHub release v2.0.20 (app.hanime.shell-220.apk, sha256 6f7eef32..., 128200983 bytes); website polyfill rebuilt for build a41e8de0."
+  source: "publish-apk.mjs, publish-github.mjs 2026-12-22"
   affects: [manga-reader-bounded-window-and-refresh]

@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [manga, mangafire, api, 404, signer]
 created: "2026-12-18T02:22:10"
-updated: "2026-12-20T01:39:07"
+updated: "2026-12-22T00:49:17"
 ---
 
 <!-- compiled_truth -->
@@ -40,6 +40,14 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
 
 - Toolchain lives on C: under `C:/Users/micro/AppData/Local/Temp/sekai-tools` (Temurin JDK 17 at `jdk/jdk-17.0.21.1+2`, Android SDK at `sdk` with platform 37.0/build-tools 37.0.0 + 36.0.0). Upstream NuvioMobile pin `229c083cf3db7bab6fda284484f87439eb4e0eb0` is cloned at `/tmp/sekai-upstream`; copying all overrides changes timestamps and triggers a full Kotlin rebuild (~8 min), so run long builds in the background and poll the log. Gradle wrapper is 9.4.1; invoke as `java -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain :androidApp:assembleFullDebug --no-daemon --console=plain`.
 - On Git Bash, adb arguments that start with `/` (e.g. `/data/local/tmp/...`) need `MSYS2_ARG_CONV_EXCL='*'` and local paths must be Windows paths (`C:/...`), otherwise Git Bash rewrites the remote path into the Git install folder. Curl on native Windows also needs native output paths (`C:/...`) once `MSYS2_ARG_CONV_EXCL='*'` is set.
+
+## Current build and the phone's auto-updater (2026-12-22)
+
+- Build `a41e8de08a6a3e59891ed462bf05aa2a` (chunks `polyfill-mxwmvn0mCoA6Udqi.js`, `rolldown-runtime-mxwmvn0mDilRcmsr.js`) retired the `dc817a63` key: old tokens answer 403 `key_retired`. The vendored `mangafire-polyfill.js` for the website and the phone asset were rebuilt for it. `buildVendored`/`repair` in `server/scripts/mangafire-signer.mjs` now write a `// site-build: <hash>` marker into the file and `repair` passes the home page's `__build`.
+- Phone (`MangaSigner.java`): the signer updates itself. `mangafire-polyfill.js` is served from `candidateFile()` -> `bundleFile()` (`mangafire-signer.js` in the app's files dir) -> the APK asset. On start a background thread calls `updateFromSite(false)` (10-minute throttle; it returns at once when the bundle's marker equals the live `__build`); a `key_retired` 403 in `Manga.get()` calls `updateFromSite(true)` and retries the signed request once. With `force` the throttle is skipped and the bundle is rebuilt even when its marker names the live build, because the refusal says the key stopped working, not the name. The update fetches the home page, reads `__build`, the `polyfill-*.js` URL and its runtime import, builds the bundle with the Java twin `buildVendored` of the Node script (inlines runtime and polyfill, patches the single anti-tamper probe, adds the marker), writes `mangafire-signer.next.js`, reloads the WebView, checks the candidate by signing `/titles/top` + HTTP GET + decode + `data`/`items`, then renames it to `mangafire-signer.js` and reloads. A candidate that fails is deleted and the previous bundle is loaded again. `Manga.Refusal` keeps the 403 body so `retired()` can see `key_retired`/`out of date`.
+- The start-up check is best effort: on a cold start the network can be not connected yet (`Software caused connection abort`), the check is skipped until the next call or a `key_retired`.
+- Swap test (2026-12-22, phone 52070e9f): a debug build (`com.nuviodebug.com`) carrying the old `dc817a63` signer with a `// site-build: dc817a63...` marker booted, logged `signer candidate built from site build a41e8de0... (370240 bytes); checking it` then `signer updated from the live site: build a41e8de0...`; `files/mangafire-signer.js` was 370242 bytes with the new marker and `/manga/title.json` returned 200; after a restart the log said `signer is current (site build a41e8de0...)` and the route still returned 200. A second run with a stored bundle that had a matching marker but the retired key: boot said `signer is current`, the first `/manga/title.json` got 403 `key_retired`, logged `signer retired upstream; updating it from mangafire.to`, rebuilt, verified and stored the bundle, and the same request returned 200 in 2.1 s; the next call returned 200 in 0.27 s with no second rebuild.
+- Website live route: a Worker route `/api/manga/signer.js` that built the signer from live chunks was tried and removed. Cloudflare Worker requests to `mangafire.to` (home page, `/api/v2`) answer openresty 404 whatever the headers (probed 2026-12-21 through the preview Worker); `s.mfcdn.nl` chunk files answer 200 from the Worker, but the hash-versioned chunk name cannot be read from the Worker. The website keeps the bundled polyfill and needs `mangafire-signer.mjs --repair` plus a deploy after a rotation.
 
 
 ## Timeline
@@ -103,3 +111,27 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
   summary: "2026-12-20: mangafire-signer.mjs --check passed against live mangafire.to (HTTP 200, build dc817a63, first title Overgeared); --repair regenerated all three copies byte-for-byte identical to the committed files and rebuilt the old web bundle with no diff; the script loads the chunk in Node with browser globals and process hidden. New unit tests 5/5 and web-client.test.mjs 54/54 pass."
   source: "node server/scripts/mangafire-signer.mjs, node --test, live mangafire.to"
   affects: [mangafire-api-v2-encrypted, website-on-cloudflare-worker]
+
+- time: 2026-12-22T00:36:30
+  kind: decision
+  summary: "Record the a41e8de0 rotation, the phone's self-updating signer and the verified swap test"
+  source: "phone 2.0.20 session, MangaSigner.java, adb 52070e9f"
+  affects: [mangafire-api-v2-encrypted]
+
+- time: 2026-12-22T00:36:31
+  kind: decision
+  summary: "The phone signer updates itself on a build change and on key_retired (forced rebuild regardless of marker); the website live-signer Worker route was removed because mangafire.to answers 404 to Cloudflare Worker requests."
+  source: "MangaSigner.java, site Worker probe 2026-12-21"
+  affects: [mangafire-api-v2-encrypted, website-on-cloudflare-worker]
+
+- time: 2026-12-22T00:36:31
+  kind: evidence
+  summary: "Debug build with the old dc817a63 bundle swapped itself to build a41e8de0 on 52070e9f (candidate built, checked, stored; title.json 200; current after restart); a bundle with a matching marker but a retired key rebuilt after the 403 key_retired and the same request returned 200 in 2.1 s."
+  source: "adb 52070e9f com.nuviodebug.com logcat + run-as, loopback /manga/title.json"
+  affects: [mangafire-api-v2-encrypted]
+
+- time: 2026-12-22T00:49:17
+  kind: note
+  summary: "Released phone 2.0.20 (versionCode 220) and GitHub release v2.0.20 (app.hanime.shell-220.apk, sha256 6f7eef32..., 128200983 bytes); website polyfill rebuilt for build a41e8de0."
+  source: "publish-apk.mjs, publish-github.mjs 2026-12-22"
+  affects: [mangafire-api-v2-encrypted]

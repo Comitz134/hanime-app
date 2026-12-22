@@ -150,8 +150,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -3323,10 +3325,20 @@ private fun MangaReaderScreen(
         } finally {
             loading = false
         }
-        listState.scrollToItem(
-            (route.startPage / pagesPerItem)
-                .coerceIn(0, maxOf(0, strip.lastIndex / pagesPerItem)),
-        )
+        // Put the list on the page the shelf left off on - once the list has
+        // really measured the pages just added. A scroll asked for in the
+        // frame the pages arrive is clamped against the list as it was, which
+        // is the footer alone at index 0; the next measure then holds on to
+        // that clamped item and the saved page is lost.
+        val target = (route.startPage / pagesPerItem)
+            .coerceIn(0, maxOf(0, strip.lastIndex / pagesPerItem))
+        if (target > 0) {
+            val measured = withTimeoutOrNull(1_500) {
+                snapshotFlow { listState.layoutInfo.totalItemsCount }
+                    .first { it > strip.lastIndex / pagesPerItem }
+            }
+            if (measured != null) listState.requestScrollToItem(target)
+        }
 
         // The next chapter's page list is fetched now (addresses only, not the
         // images), so the seam is a scroll rather than a wait when it comes.
@@ -3382,10 +3394,28 @@ private fun MangaReaderScreen(
         val oldestKept = readingIndex + READER_CHAPTERS_KEPT_BEHIND
         val dropped = stripPages.filter { it.chapterIndex > oldestKept }
         if (dropped.isEmpty()) return@LaunchedEffect
+        // The page on screen, to put it back on top once the old chapters are
+        // gone. LazyColumn keeps the first visible item in place by its key,
+        // but the key map it looks in covers only about a hundred items around
+        // that item - less than one chapter of a webtoon. With 168 pages
+        // removed from the front the list cannot find its anchor, keeps the
+        // old index, and shows the page that many items further down: a jump
+        // straight to the last pages of the next chapter. Ask for the anchor's
+        // new index for the next measure instead.
+        val anchor = strip.getOrNull(listState.firstVisibleItemIndex * pagesPerItem)
+        val anchorOffset = listState.firstVisibleItemScrollOffset
         forgetReaderImages(imageLoader, dropped)
         for (i in strip.lastIndex downTo 0) {
             if (strip[i].chapterIndex > oldestKept) strip.removeAt(i)
         }
+        val at = if (anchor == null) {
+            -1
+        } else {
+            strip.indexOfFirst {
+                it.chapterId == anchor.chapterId && it.pageIndex == anchor.pageIndex
+            }
+        }
+        if (at >= 0) listState.requestScrollToItem(at / pagesPerItem, anchorOffset)
     }
 
     // Pages the reader has passed do not need to keep their decoded bitmap.

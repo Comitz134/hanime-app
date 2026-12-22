@@ -174,6 +174,33 @@ final class Manga {
             .dns(Manga::lookup)
             .build();
 
+    /**
+     * Upstream refused a call with a non-200 answer, and its body says why.
+     *
+     * The message stays `upstream HTTP <code>` so a screen never shows raw
+     * upstream JSON; the body is kept beside it because `key_retired` is the
+     * one refusal the app can repair on its own — the signer is for an old
+     * site build and has to be fetched again (see MangaSigner.updateFromSite).
+     */
+    static final class Refusal extends IllegalStateException {
+        final int code;
+        final String body;
+
+        Refusal(int code, String body) {
+            super("upstream HTTP " + code);
+            this.code = code;
+            this.body = body == null ? "" : body;
+        }
+
+        boolean token() {
+            return code == 401 || code == 403;
+        }
+
+        boolean retired() {
+            return code == 403 && (body.contains("key_retired") || body.contains("out of date"));
+        }
+    }
+
     static final class HttpTransport implements Transport {
         @Override
         public Reply get(String url) throws Exception {
@@ -202,7 +229,14 @@ final class Manga {
                 try {
                     try (okhttp3.Response response = CLIENT.newCall(request).execute()) {
                         if (response.code() != 200) {
-                            throw new IllegalStateException("upstream HTTP " + response.code());
+                            String detail = "";
+                            try {
+                                if (response.body() != null) detail = response.body().string();
+                            } catch (Exception ignored) {
+                                detail = "";
+                            }
+                            if (detail.length() > 500) detail = detail.substring(0, 500);
+                            throw new Refusal(response.code(), detail);
                         }
                         byte[] bytes = response.body() == null ? new byte[0] : response.body().bytes();
                         return new Reply(bytes, response.header("Content-Type"),
@@ -243,17 +277,38 @@ final class Manga {
         if (s != null) s.awaitReady(6_000);
 
         String signed = s == null ? null : s.sign(path, params.toString());
-        String url = signed != null ? signed : unsignedUrl(path, encode(params));
-        Log.d(TAG, (signed != null ? "signed" : "unsigned") + " GET " + url);
-        try {
-            return read(url, s);
-        } catch (IllegalStateException refused) {
-            if (signed != null || s == null || !tokenRefusal(refused)) throw refused;
-            s.awaitReady(9_000);
-            String retry = s.sign(path, params.toString());
-            if (retry == null) throw refused;
-            Log.i(TAG, "signed GET " + retry + " (after a token refusal)");
-            return read(retry, s);
+        boolean refreshed = false;
+        boolean retriedUnsigned = false;
+        while (true) {
+            String url = signed != null ? signed : unsignedUrl(path, encode(params));
+            Log.d(TAG, (signed != null ? "signed" : "unsigned") + " GET " + url);
+            try {
+                return read(url, s);
+            } catch (IllegalStateException refused) {
+                if (s == null) throw refused;
+                // The signer belongs to a site build mangafire.to has retired:
+                // fetch the current chunks, check them, and sign again once.
+                if (!refreshed && keyRetired(refused)) {
+                    refreshed = true;
+                    Log.i(TAG, "signer retired upstream; updating it from mangafire.to");
+                    if (s.updateFromSite(true)) {
+                        signed = s.sign(path, params.toString());
+                        if (signed != null) continue;
+                    }
+                }
+                // A cold start's unsigned request that only needed a token: wait
+                // for the signer and ask once more, signed.
+                if (signed == null && !retriedUnsigned && tokenRefusal(refused)) {
+                    retriedUnsigned = true;
+                    s.awaitReady(9_000);
+                    signed = s.sign(path, params.toString());
+                    if (signed != null) {
+                        Log.i(TAG, "signed GET " + signed + " (after a token refusal)");
+                        continue;
+                    }
+                }
+                throw refused;
+            }
         }
     }
 
@@ -281,8 +336,14 @@ final class Manga {
 
     /** Upstream's answer to a request that carried no token: not a refusal of the reader. */
     private static boolean tokenRefusal(IllegalStateException refused) {
+        if (refused instanceof Refusal) return ((Refusal) refused).token();
         String text = refused.getMessage() == null ? "" : refused.getMessage();
         return text.contains("403") || text.contains("401");
+    }
+
+    /** Upstream's "this page is out of date": the signer is for a retired build. */
+    private static boolean keyRetired(IllegalStateException refused) {
+        return refused instanceof Refusal && ((Refusal) refused).retired();
     }
 
     /**

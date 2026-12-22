@@ -66,6 +66,8 @@ test('buildVendored inlines both chunks, patches the probe and exports the signe
   assert.ok(text.endsWith('export default mfMod;\n'));
   assert.equal(built.runtimeImport, './rolldown-runtime-mxtslxy4DilRcmsr.js');
   assert.deepEqual(built.exports, ['a', 'r', 'n']);
+  assert.ok(!text.includes('site-build:'), 'a bundle without a build hash carries no marker');
+  assert.ok(buildVendored(RUNTIME_FIXTURE, POLYFILL_FIXTURE, 'abc123').text.includes('// site-build: abc123\n'));
 });
 
 test('buildVendored refuses a chunk whose export shape changed', () => {
@@ -126,6 +128,7 @@ test('repair re-vendors from mocked chunks and writes both copies', async () => 
     const written = TARGETS.map((rel) => fs.readFileSync(path.join(repo, rel), 'utf8'));
     assert.equal(new Set(written).size, 1, 'the two copies differ');
     assert.ok(written[0].includes('export default mfMod;'));
+    assert.ok(written[0].includes('// site-build: dc817a63021a0976bdd4fc81ad7d45ac\n'));
     assert.ok(logs.some((line) => line.includes('candidate OK')));
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });

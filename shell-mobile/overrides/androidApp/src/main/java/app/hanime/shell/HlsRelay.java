@@ -290,6 +290,18 @@ final class HlsRelay {
         String own = originOf(link.url);
 
         List<String[]> out = new ArrayList<>(3);
+        if (link.key != null) {
+            // A link carrying a playlist key is flixcloud's. Its media hosts
+            // are not under flixcloud.cc (fernbucket.cc, for one) and answer
+            // 404 - not 401 or 403 - when the referer is not the playlist's.
+            // The link's own profile is the one that works, so it goes first:
+            // trying the host's own origin first made every segment a 502 and
+            // left the player buffering forever.
+            out.add(new String[]{referer, origin});
+            if (own != null && !own.equals(referer)) out.add(new String[]{own, own});
+            out.add(new String[]{null, null});
+            return out;
+        }
         if (belongs) out.add(new String[]{referer, origin});
         if (own != null && !own.equals(referer)) out.add(new String[]{own, own});
         if (!belongs) out.add(new String[]{referer, origin});

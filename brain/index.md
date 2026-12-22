@@ -1,9 +1,10 @@
 # Brain Index
 
-_Auto-generated. Last updated 2026-12-20T06:01:10.381Z._
+_Auto-generated. Last updated 2026-12-22T00:49:17.762Z._
 
 - [account-carries-manga-shelf-and-mal](pages/account-carries-manga-shelf-and-mal.md) — category: ? | status: ? | The account's per-profile settings blob (v5) carries two fork fields: `manga_library`, the JSON that `MangaApi.library()` returns, and `mal_
 - [account-settings-push-is-three-args](pages/account-settings-push-is-three-args.md) — category: ? | status: ? | This app uses a Nuvio Supabase project whose `sync_push_profile_settings_blob` has exactly three parameters: `p_platform`, `p_profile_id`, `
+- [anime-relay-stream-referer](pages/anime-relay-stream-referer.md) — category: concept | tags: [anime, relay, hls, referer, flixcloud, phone] | The phone's HLS relay (`shell-mobile/overrides/androidApp/src/main/java/app/hanime/shell/HlsRelay.java`) fetches each playlist, key and segm
 - [brain-installed-in-repo](pages/brain-installed-in-repo.md) — category: ? | status: ? | The brain is committed to this repository - BRAIN.md, brain/, the skills bundle and the CLI - and the bundled installer must never be run in
 - [desktop-releases-tagged-namespaced](pages/desktop-releases-tagged-namespaced.md) — category: ? | status: ? | Desktop builds ship as GitHub prereleases tagged desktop-v<version>, so the phone's manifest URL keeps resolving to phone releases.
 - [film-doors-seven-lazy-playback](pages/film-doors-seven-lazy-playback.md) — category: decision | tags: [films, cinehd, phone, website] | Films and series use cinehd's seven doors in cinehd's order: **Orion, Max, Vidpro (vixsrc), V2, Premium, 4K, Vidfast**.

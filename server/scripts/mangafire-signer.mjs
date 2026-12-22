@@ -119,7 +119,7 @@ const PROBE_RE =
  *   TypeError it returns at run time, because esbuild refuses to parse an
  *   assignment to a const in the same scope. Only the probe body changes.
  */
-export function buildVendored(runtimeSource, polyfillSource) {
+export function buildVendored(runtimeSource, polyfillSource, build = null) {
   const runtime = String(runtimeSource ?? '');
   const polyfill = String(polyfillSource ?? '');
 
@@ -154,7 +154,10 @@ export function buildVendored(runtimeSource, polyfillSource) {
     throw new Error(`expected one anti-tamper probe to patch, found ${patched} — chunk layout changed`);
   }
 
-  const text = `${HEADER}const mfMod = (() => {\nconst __rt = (() => {\n${runtimeBody}\n})();\nconst e = __rt.n;\n${body}\n})();\n\nexport default mfMod;\n`;
+  // The build hash is part of the file so the phone can tell whether its
+  // bundled copy is still the live build and only fetch when it is not.
+  const marker = build ? `// site-build: ${build}\n` : '';
+  const text = `${HEADER}${marker}const mfMod = (() => {\nconst __rt = (() => {\n${runtimeBody}\n})();\nconst e = __rt.n;\n${body}\n})();\n\nexport default mfMod;\n`;
   return { text, runtimeImport, exports: polyfillExports.map((e) => e.exported) };
 }
 
@@ -463,7 +466,7 @@ export async function validateCandidate(text, { fetchImpl = fetch } = {}) {
  */
 export async function repair({ repo = REPO, log = () => {}, fetchImpl = fetch } = {}) {
   const sources = await fetchSignerSources({ fetchImpl, log });
-  const built = buildVendored(sources.runtimeSource, sources.polyfillSource);
+  const built = buildVendored(sources.runtimeSource, sources.polyfillSource, sources.build);
   log(`built candidate (runtime import ${built.runtimeImport}, exports ${built.exports.join(', ')})`);
 
   const candidate = await validateCandidate(built.text, { fetchImpl });
