@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [release, phone, github]
 created: "2026-10-21T02:06:28"
-updated: "2026-12-22T02:54:50"
+updated: "2026-12-26T21:54:42"
 updated: "2026-12-19T21:01:58"
 ---
 
@@ -135,3 +135,9 @@ is why `AGENTS.md` states the rule twice.
   summary: "2.0.21 (221) published: publish-apk wrote app.hanime.shell-221.apk, publish-github created v2.0.21; latest version.json names 221, sha256 9d618c6f7fe21d6e; build 14m52s, host tests MangaProgressSyncTest 8, MangaOtherSourcesTest 5, MangaSourcesSyncTest 7, MangaShelfTest 6, MangaShelfLineTest 5 all pass"
   source: 2026-12-22 release 2.0.21
   affects: [phone-release-is-two-publishes]
+
+- time: 2026-12-26T21:54:42
+  kind: note
+  summary: "2.0.22 (222) published through both scripts from 65b924e; publish-apk and publish-github agreed on sha256 cd753c08, /releases/latest/download/version.json names 222 with size 128236591, release is not a prerelease, and tag v2.0.22 points at 65b924e. Carries the sharp Asura page decode (maxBitmapSize 4096x32768) and the chapter-row memo for extension page lists."
+  source: "publish-apk.mjs, publish-github.mjs, GitHub API, git ls-remote"
+  affects: [phone-release-is-two-publishes, manga-reader-bounded-window-and-refresh, manga-extension-repositories]
