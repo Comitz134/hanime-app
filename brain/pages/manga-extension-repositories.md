@@ -6,7 +6,7 @@ status: active
 tags: [manga, sources, mihon, extensions, settings]
 created: "2026-10-23T22:32:36"
 updated: "2026-10-27T18:42:37"
-updated: "2026-12-20T06:01:10"
+updated: "2026-12-26T19:52:31"
 ---
 
 
@@ -54,6 +54,10 @@ Newer Keiyoushi sources guard `Generated.getMangaUpdate` and throw `IllegalState
 ## Chapter numbers can live only in the chapter name
 
 Asura Scans, Thunder Scans and Manhwa18.cc leave `SChapter.chapter_number` at -1 and put the number in `name` (`Chapter 289 - ...`). `MihonExtensions.chapterNumber` returned an empty string, so every row drew "Chapter ", the read record could not mark a row, and the title length fell back to the row count. On 2.0.19 `MihonExtensions.chapterNumber` falls back to `sourceChapterNumber(name, url)` in `MangaApi.kt`: it takes a labelled number (`Chapter`, `Ch.`, `Episode`) from the name or URL, or a bare number (`#7`, `12.5`), and leaves labels like `Extra 1` blank so they do not merge with chapter 1 in the duplicate rule. Verified on 52070e9f: Asura Scans `Solo Max-Level Newbie` returned 289..0 for all 290 rows, Thunder Scans 24..1 for all 24, Manhwa18.cc 206..0 for all 207, and the phone title screen drew `Chapter 178` and `Chapter 177`.
+
+## Chapter rows remember more than their URL
+
+Asura Scans' `getChapterUrl` reads the comic's random slug from `chapter.memo["mangaSlug"]` and throws `Exception("Refresh Chapter List")` when the memo is missing. The phone's chapters route took the row out of the extension's answer and the pages route built a bare `SChapter` with only `url` and `name`, so every Asura chapter failed with HTTP 502 and the reader showed "Exception: Refresh Chapter List". `MihonExtensions` now keeps a bounded (4096, LRU) map of the rows `chapters()` returned, keyed by package, source id and chapter URL, and puts `name`, `chapter_number`, `scanlator`, `date_upload` and `memo` back on the `SChapter` that `getPageList` is handed. When the row is not remembered (Continue, a download, after a restart), `learnChapters` takes the part of the chapter URL before `/chapter/`, calls `getMangaUpdate` under the same striped update lock and remembers those rows before calling `getPageList`. Verified on 52070e9f (2.0.21, 221 rebuilt): a cold `/manga/pages.json` for Terminally-Ill Genius Dark Knight ch 2 and ch 135 answered 200 (18 pages), its first page came back as 200 image/webp (226,128 B), the reader drew ch 1, ch 2 and ch 173, and Manhwa18.cc Worn and Torn Newbie ch 2 still answered 18 pages.
 
 ## What it does not do
 
@@ -129,3 +133,15 @@ Asura Scans, Thunder Scans and Manhwa18.cc leave `SChapter.chapter_number` at -1
   summary: "Extension chapters get their number from the chapter name or URL when chapter_number is -1, so Asura Scans, Thunder Scans and Manhwa18.cc rows show their numbers instead of a blank; labels without a number stay blank"
   source: "MihonExtensions.chapterNumber, sourceChapterNumber, 2.0.19 on 52070e9f (Asura 290/290, Thunder 24/24, Manhwa18 207/207 numbered)"
   affects: [manga-extension-repositories, manga-length-is-last-chapter-number, manga-read-record]
+
+- time: 2026-12-26T19:52:31
+  kind: decision
+  summary: Chapter rows keep their memo for getPageList so Asura Scans chapters load pages
+  source: "MihonExtensions.kt, Asura Scans extension, phone 52070e9f"
+  affects: [manga-extension-repositories]
+
+- time: 2026-12-26T19:52:31
+  kind: decision
+  summary: "MihonExtensions remembers chapter rows (name, memo) from chapters() so getPageList gets Asura's mangaSlug; a cold pages call relearns them via getMangaUpdate from the URL before /chapter/. Verified on 52070e9f: Asura ch 2/135 pages 200, reader drew ch 1, 2, 173; Manhwa18 still 18 pages."
+  source: "MihonExtensions.kt, logcat Server 502 Exception: Refresh Chapter List on 52070e9f, AsuraScans.kt getChapterUrl"
+  affects: [manga-extension-repositories]

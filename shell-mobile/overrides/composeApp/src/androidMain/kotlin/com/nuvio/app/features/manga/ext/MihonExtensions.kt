@@ -63,6 +63,24 @@ object MihonExtensions {
      */
     private val updateLocks = Array(64) { Mutex() }
     private val loaded = HashMap<String, Map<Long, Source>>()
+
+    /**
+     * Chapters an extension listed recently, by catalogue and chapter URL.
+     *
+     * A chapter is more than its address. Keiyoushi's Asura Scans keeps the
+     * comic's random slug in `chapter.memo["mangaSlug"]` and its page list
+     * throws "Refresh Chapter List" when the memo is missing. The chapters
+     * route takes the row out of the extension's answer; the pages route is
+     * asked later with only the chapter id, so the row is remembered here and
+     * put back on the SChapter that getPageList is handed. Bounded: the least
+     * recently listed row is dropped first, so a long session cannot keep
+     * every chapter of every title in memory.
+     */
+    private const val CHAPTERS_REMEMBERED = 4096
+    private val chapterRows = object : LinkedHashMap<String, SChapter>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SChapter>?): Boolean =
+            size > CHAPTERS_REMEMBERED
+    }
     private lateinit var appContext: Context
 
     private val http = OkHttpClient.Builder()
@@ -166,6 +184,7 @@ object MihonExtensions {
                 }
                 val out = JSONArray()
                 for (chapter in answer.chapters.take(2000)) {
+                    rememberChapter(pkg, sourceId, chapter)
                     out.put(
                         JSONObject()
                             .put("id", chapter.url)
@@ -189,12 +208,21 @@ object MihonExtensions {
         runBlocking {
             val source = sourceFor(apk, pkg, sourceId)
             withContext(Dispatchers.IO) {
-                val chapter = SChapter.create().apply {
+                var chapter = chapterFrom(pkg, sourceId, url)
+                if (chapter == null) {
+                    // The app can open a chapter without listing its title in
+                    // this process first (Continue, a download, a restart).
+                    // Ask the extension once for the title's chapters so the
+                    // memo is known again before getPageList runs.
+                    learnChapters(source, pkg, sourceId, url)
+                    chapter = chapterFrom(pkg, sourceId, url)
+                }
+                val target = chapter ?: SChapter.create().apply {
                     this.url = url
                     this.name = ""
                 }
                 val out = JSONArray()
-                for (page in source.getPageList(chapter).take(1000)) {
+                for (page in source.getPageList(target).take(1000)) {
                     // An image address is not always the page's own: some extensions
                     // hand back a path and keep the host elsewhere, which is what
                     // imageUrlFor resolves through the request they would build.
@@ -205,6 +233,58 @@ object MihonExtensions {
                 }
                 JSONObject().put("pages", out).toString()
             }
+        }
+    }
+
+    private fun chapterKey(pkg: String, sourceId: Long, url: String): String = "$pkg\n$sourceId\n$url"
+
+    /** Keeps a listed chapter row so its memo can go back on the page list call. */
+    private fun rememberChapter(pkg: String, sourceId: Long, chapter: SChapter) {
+        if (chapter.url.isEmpty()) return
+        val copy = SChapter.create().apply {
+            url = chapter.url
+            name = chapter.name
+            chapter_number = chapter.chapter_number
+            scanlator = chapter.scanlator
+            date_upload = chapter.date_upload
+            memo = chapter.memo
+        }
+        synchronized(chapterRows) { chapterRows[chapterKey(pkg, sourceId, chapter.url)] = copy }
+    }
+
+    /** A fresh chapter row with what was remembered for it, or null when nothing was. */
+    private fun chapterFrom(pkg: String, sourceId: Long, url: String): SChapter? {
+        val row = synchronized(chapterRows) { chapterRows[chapterKey(pkg, sourceId, url)] } ?: return null
+        return SChapter.create().apply {
+            this.url = row.url
+            name = row.name
+            chapter_number = row.chapter_number
+            scanlator = row.scanlator
+            date_upload = row.date_upload
+            memo = row.memo
+        }
+    }
+
+    /**
+     * Remembers the chapter rows of the title a chapter URL belongs to.
+     *
+     * Chapter addresses are `<title>/chapter/<number>` in most extensions; the
+     * part before `/chapter/` is what getMangaUpdate takes. Failures are
+     * ignored: the page list call that follows reports the real problem if
+     * there is one, and a title that needs no memo still reads without this.
+     */
+    private suspend fun learnChapters(source: Source, pkg: String, sourceId: Long, chapterUrl: String) {
+        val cut = chapterUrl.indexOf("/chapter/")
+        if (cut <= 0) return
+        val mangaUrl = chapterUrl.substring(0, cut)
+        try {
+            val manga = source.mangaFor(mangaUrl)
+            val answer = updateLock(pkg, sourceId, mangaUrl).withLock {
+                source.getMangaUpdate(manga, emptyList(), fetchDetails = false, fetchChapters = true)
+            }
+            for (chapter in answer.chapters) rememberChapter(pkg, sourceId, chapter)
+        } catch (failed: Throwable) {
+            if (failed is VirtualMachineError) throw failed
         }
     }
 

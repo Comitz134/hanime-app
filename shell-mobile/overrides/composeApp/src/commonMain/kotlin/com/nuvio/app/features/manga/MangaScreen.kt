@@ -119,6 +119,8 @@ import coil3.compose.LocalPlatformContext
 import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.maxBitmapSize
+import coil3.size.Size
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.ui.Chip
@@ -3018,6 +3020,19 @@ private fun forgetReaderImages(loader: coil3.ImageLoader, pages: List<ReaderPage
 /** Pages before the end of the strip where the continuing chapter is fetched. */
 private const val SEAM_LEAD_PAGES = 3
 
+/**
+ * Bitmap bounds for one reader page.
+ *
+ * Coil caps every decoded bitmap at 4096x4096 by default and scales both sides
+ * down to fit. A webtoon page is one very tall image - Asura Scans splits a
+ * chapter into 900x16000 strips - so the default cap decoded each strip 230 px
+ * wide and the screen stretched it back to full width: pixelated. The width
+ * stays capped at Coil's own 4096 (the request already sizes it to the screen);
+ * the height allows twice Asura's tallest strip so the page keeps its full
+ * width.
+ */
+private val READER_PAGE_MAX_BITMAP = Size(4096, 32_768)
+
 /** Pages of the current chapter kept in the image cache behind the reader. */
 private const val READER_PAGES_KEPT_BEHIND = 4
 
@@ -3172,6 +3187,7 @@ private fun ReaderPageImage(
             .data(url)
             .memoryCacheKey(page.imageCacheKey())
             .diskCachePolicy(CachePolicy.DISABLED)
+            .maxBitmapSize(READER_PAGE_MAX_BITMAP)
             .build()
     }
     var loaded by remember(page.chapterId, page.pageIndex, page.revision) {

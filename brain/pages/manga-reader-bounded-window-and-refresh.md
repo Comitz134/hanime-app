@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [manga, reader, memory, refresh, offline]
 created: "2026-12-19T21:49:20"
-updated: "2026-12-22T02:32:42"
+updated: "2026-12-26T21:17:27"
 ---
 
 <!-- compiled_truth -->
@@ -29,12 +29,20 @@ Reading about 200 chapters in one app run used to get slow and then crash: the c
 - Refreshing a page bumps its `revision`; `imageUrl()` adds `fresh=1&v=<revision>` to loopback http URLs. `SekaiServer.page` reads `fresh` and calls `Manga.image(target, true)` to bypass and replace the page cache. Coil memory keys use the same URL, so the bumped revision is a cache miss; the previous key is removed first.
 - Refreshing a chapter calls `MangaApi.pages(chapterId, force = true)` (skips the remembered page list), replaces that chapter's pages in the strip with a new shared revision and reloads them. If the page list cannot be fetched but existing pages are listed, it bumps and retries those pages and shows "Could not get a new page list. Retrying the listed pages." Saved (file://) chapters just bump the memory key and re-decode from disk.
 
+## Tall webtoon pages
+
+- Coil 3 caps every decoded bitmap at 4096x4096 (`maxBitmapSize`) and scales both sides down to fit. Asura Scans serves a chapter as 900x16000 webp strips (Overgeared ch 353: 12 of 24 pages), so the cap decoded each strip 230 px wide and the screen stretched it back to full width: the pages looked pixelated on the phone reader. The source bytes are full size; only the decode downsampled.
+- `ReaderPageImage` sets `maxBitmapSize(READER_PAGE_MAX_BITMAP)` = `Size(4096, 32_768)` on the reader's image request. Width keeps Coil's 4096 cap (the request already sizes it to the screen); height allows twice Asura's tallest strip. The website is not affected: the browser decodes the full image and `.reader-pages img` draws it at most 820 px wide.
+- Verified against the live Worker: Overgeared ch 353 pages come from `cdn.asurascans.com/asura-images/chapters/...webp` at 900x16000, 900x2750 and 1532x1024; the Coil 3.6.3 artifact has `ImageRequest.Builder.maxBitmapSize` and `Size(Int, Int)`.
+- Verified on the phone (52070e9f, release `app.hanime.shell` 2.0.21 rebuilt with the change on 2026-12-26): an Asura 900x16000 strip decodes as a 900x16000 hardware bitmap (61 MB graphic buffer in logcat) instead of the old 230x4096. The same caption crop at 1:1 is 8x sharper (Laplacian variance 110 -> 892). Scrolling from Ch. 1 page 0 through Ch. 3 page 21 loaded 17 tall strips with no crash, OOM or ANR; Graphics 277 MB, total PSS 473-512 MB, Java heap 62-84 MB.
+
 ## Checks
 
 - New `MangaPageTest` (4 tests) covers cached page reuse, refresh bypass and replacement, failed refresh forgetting the old page, truncated/empty body rejection, and eviction of the oldest pages at the 24 MB cap.
 - `:androidApp:testFullDebugUnitTest` passes all 50 tests. `:composeApp:testAndroidHostTest` manga tests pass; 7 unrelated tests fail (RatingsVisibilityTest, DownloadSubtitlesTest x2, WatchProgressIdentityTest, AndroidDownloadLifecycleTest because Robolectric wants Java 21, RootTabHostTest x2) and are pre-existing on this tree.
 - Phone 52070e9f, debug `com.nuviodebug.com`: loopback `/manga/page` returned JPEG 200 (152,665 bytes) with `cache-control: no-store` both normal and `fresh=1&v=1`; the refresh sheet showed both options; refreshing page 1 and refreshing Ch. 83 closed the sheet and left Ch. 83 / 102 on screen with no crash.
 - Not checked: a full 200-chapter session on the phone. Shipped in phone 2.0.13 (213), signed with the same key as 2.0.12; source is in commit f1926c5.
+- Phone 52070e9f, release 2.0.21 (221) built 2026-12-26 with the `maxBitmapSize` change (universal APK sha256 fdba061d..., signed with the release key and installed in place): Asura "Pick Up a Grimoire, Become a Mage" Ch. 1-3 pages are sharp at full width; flinging across 17 tall 900x16000 pages kept the app alive (pid 12288) with no FATAL, OutOfMemory, ANR or lowmemorykiller kill of the app.
 
 ## Scroll anchoring when the strip changes
 
@@ -95,4 +103,22 @@ Reading about 200 chapters in one app run used to get slow and then crash: the c
   kind: decision
   summary: "Reader fixes: back keeps resume, tracker sync only moves forward, trim waits for rest, up-to-date card, other sources on failure"
   source: "2026-12-22 follow-up items, commit pending"
+  affects: [manga-reader-bounded-window-and-refresh]
+
+- time: 2026-12-26T20:25:28
+  kind: decision
+  summary: Rewrote compiled_truth to the new best understanding
+  source: "Coil 3.6.3 maxBitmapSize, Asura cdn 900x16000 pages, ReaderPageImage"
+  affects: [manga-reader-bounded-window-and-refresh]
+
+- time: 2026-12-26T21:17:27
+  kind: decision
+  summary: Rewrote compiled_truth to the new best understanding
+  source: "phone 52070e9f app.hanime.shell 2.0.21 (221) built 2026-12-26, adb logcat GraphicBufferAllocator + dumpsys meminfo + screenshot compare"
+  affects: [manga-reader-bounded-window-and-refresh]
+
+- time: 2026-12-26T21:17:27
+  kind: evidence
+  summary: "Phone 52070e9f release 2.0.21 rebuilt with maxBitmapSize: Asura 900x16000 pages decode at 900x16000 (61 MB graphic buffer), caption crop 8x sharper; 17 tall strips across Ch. 1-3 loaded, no crash/OOM (PSS 473-512 MB, Graphics 277 MB)."
+  source: "adb 52070e9f, logcat, meminfo, screenshots; APK sha256 fdba061d..."
   affects: [manga-reader-bounded-window-and-refresh]
