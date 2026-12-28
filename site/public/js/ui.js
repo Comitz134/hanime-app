@@ -29,6 +29,8 @@ const ICONS = {
   check_circle: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>',
   check_circle_outline: '<path d="M16.59 7.58 10 14.17l-3.59-3.58L5 12l5 5 8-8zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z"/>',
   chevron: '<path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/>',
+  chevron_left: '<path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/>',
+  chevron_right: '<path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/>',
   arrow_back: '<path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>',
   close: '<path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>',
   shuffle: '<path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/>',
@@ -136,7 +138,11 @@ export function shelf(title, cards, moreHref) {
       <h2 class="shelf-title">${esc(title)}</h2>
       ${moreHref ? `<a class="shelf-more" href="${esc(moreHref)}" data-link aria-label="See all ${esc(title)}" title="See all">${icon('chevron')}</a>` : ''}
     </div>
-    <div class="shelf-row">${cards.join('')}</div>
+    <div class="shelf-scroller">
+      <button class="shelf-arrow prev" type="button" data-shelf-scroll="prev" aria-label="Scroll ${esc(title)} left">${icon('chevron_left')}</button>
+      <div class="shelf-row">${cards.join('')}</div>
+      <button class="shelf-arrow next" type="button" data-shelf-scroll="next" aria-label="Scroll ${esc(title)} right">${icon('chevron_right')}</button>
+    </div>
   </section>`;
 }
 

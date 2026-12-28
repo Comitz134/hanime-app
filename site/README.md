@@ -34,7 +34,7 @@ static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
 | `public/js/account-model.js` | pure translation between site records and the account's rows (library, watch progress, history) and the merge rules |
 | `public/js/account-sync.js` | pull/merge/push on sign-in, profile switch and every change; manga shelf in the profile settings blob |
 | `public/js/api.js` | AniList queries (browser), Worker calls for LunarX/fmovies, re-exports MangaFire v2 |
-| `public/js/ui.js`, `player.js` | cards, shelves, skeletons, toasts, modals, stream picker, full-screen embed player, reader |
+| `public/js/ui.js`, `player.js` | cards, shelves (with drag/arrow controls), skeletons, toasts, modals, stream picker, full-screen embed player, reader |
 | `public/js/home.js`, `search.js`, `library.js`, `settings.js`, `anime.js`, `movies.js`, `manga.js` | page views |
 | `public/js/manga-api.js`, `mangafire-polyfill.js`, `mangafire-signer-update.js` | MangaFire v2 client with the vendored signer; the browser keeps that signer current by itself: it reads the build manifest on `s.mfcdn.nl`, builds the live chunks into a new signer when the chunk changed or a call fails with a refusal a newer signer can mend, checks it against the API and keeps it in localStorage (`sekai.mf.signer.v1`). `server/scripts/mangafire-signer.mjs` is the repo-side twin for the bundled copies |
 | `public/js/manga-sources.js`, `cheerio.js` | Keiyoushi web-port sources: repository index, browser extension host, cookie jar, default-source preference, search/popular/title/chapter/page calls, cross-source lookup for MangaFire titles; `cheerio.js` is a vendored cheerio 1.0.0 browser bundle (MIT) for the extension host |
@@ -121,9 +121,16 @@ the site uses the same SEKAI account as the desktop app and the phone app:
   chapter, Continue Reading (with `?read=<chapterId>` auto-opening the reader),
   History. Manga pages load from enabled Keiyoushi (web port) sources: a
   chapter opens in the reader, fetches each page with the source's own headers
-  through the Worker, and shows the image. Search returns a shelf per enabled
-  source, and MangaFire titles whose own pages are blocked also list matches on
-  the enabled sources inside the reader. MangaDex and MangaPill start on.
+  through the Worker, and shows the image. MangaFire chapters open in MangaFire's
+  own reader embedded in the reader window (see below), with an **Other
+  sources** panel that lists matches on the enabled sources. MangaDex and
+  MangaPill start on. A title page has a chapter finder (number or name) for
+  long series, and **Start reading** opens the first chapter in the reader when
+  there is no last-read chapter yet.
+- Shelf and episode rows can be dragged sideways with the mouse (a drag never
+  opens the card it started on); on desktop a hover arrow scrolls a row one
+  page at a time, shown only for the side that has more cards. This works on
+  Home, Search, Library and the episode rows on title pages.
 - Manga sources: Settings → Manga sources lists the seeded **Keiyoushi (web
   port)** repository (Tsuyoushi, `https://kirielios.github.io/tsuyoushi/index.json`,
   `mangareader-kei/1` format) with 600+ browser-runnable Keiyoushi extensions.
@@ -145,16 +152,20 @@ the site uses the same SEKAI account as the desktop app and the phone app:
 
 ## What the website cannot do
 
-- **Mangafire reader pages.** Their image CDN answers only requests with
-  `Referer: https://mangafire.to/`, which a browser cannot put on an `<img>`.
-  A local Node/Java server sets it and works. A Cloudflare Worker cannot:
-  Cloudflare adds `Cf-Worker` to every subrequest, and the CDN answers 403 to
-  any request that carries it (measured 2026-12-18; the header cannot be removed
-  from a Worker). On the website the MangaFire reader therefore shows a note and
-  a link that opens the same chapter on mangafire.to (`/title/<hid>/chapter/<id>`)
-  in a new tab, plus matches for the same title on the enabled Keiyoushi web
-  sources where pages do load. MangaFire covers, search, filters, title pages
-  and chapter lists still work.
+- **Mangafire pages fetched by the Worker.** Their image CDN answers only
+  requests with `Referer: https://mangafire.to/`, which a browser cannot put on
+  an `<img>`. A local Node/Java server sets it and works. A Cloudflare Worker
+  cannot: Cloudflare adds `Cf-Worker` to every subrequest, and the CDN answers
+  403 to any request that carries it (measured 2026-12-18; the header cannot be
+  removed from a Worker). **The way around:** when `/api/manga/page` does not
+  serve the first page (the Worker answers 502), the reader opens the same
+  chapter in MangaFire's own reader inside our reader window: a sandboxed
+  `<iframe>` to `https://mangafire.to/title/<hid>/chapter/<id>`, which loads its
+  pages with its own Referer. The bar keeps our title, chapter, close button
+  and an **Other sources** button that lists the title on the enabled Keiyoushi
+  web sources where pages can load in our own reader. A local server that
+  proxies the pages still gets the direct page list. MangaFire covers, search,
+  filters, title pages and chapter lists still work.
 - **Keiyoushi's own Android repository.** Its `index.pb`/`index.min.json` lists
   APK/JAR extensions that need Android's source-api; a website cannot run them.
   The site seeds the Tsuyoushi web port of Keiyoushi instead (Apache-2.0 bundles,

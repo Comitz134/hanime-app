@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [manga, sources, website, keiyoushi, cloudflare]
 created: "2026-12-20T03:11:07"
-updated: "2026-12-22T04:42:21"
+updated: "2026-12-28T17:41:39"
 ---
 
 <!-- compiled_truth -->
@@ -21,13 +21,15 @@ Source-aware titles use ids `ext.<base64url(sourceId)>.<base64url(mangaUrl)>` (M
 
 ## MangaFire fallback
 
-MangaFire's own pages still cannot load on a Worker (mfcdn rejects `Cf-Worker`; see [[website-on-cloudflare-worker]]). When its reader blocks, it also searches the enabled web sources for the title and lists matching cards (for example Berserk on MangaPill) that open a reader where pages load.
+MangaFire's own pages still cannot be fetched by a Worker (mfcdn rejects `Cf-Worker`; see [[website-on-cloudflare-worker]]). Since 2026-12-28 the MangaFire chapter opens in MangaFire's own reader embedded in our reader window (a sandboxed iframe to mangafire.to) instead of a blocked card; a local server that proxies the pages still gets the direct page list after the `/api/manga/page` probe. An **Other sources** button in the embedded strip lazily runs `findMangaOnSources(title)` and lists matching titles on the enabled web sources (for example MangaDex · Overgeared, MangaPill · Berserk), which open our own reader where pages load.
 
 ## Verified
 
 - Local Node harness running `site/worker.js` and the real browser module: MangaDex and MangaPill popular/search/title/chapters and page images fetched with JPEG magic; proxy guards returned 405 (GET), 403 (other Origin) and 400 (private host).
 - Preview deploy tested with Node against the live Worker: MangaPill Berserk 405 chapters, 24 pages, first page 260 KB image/jpeg; MangaDex 4 chapters, 20 pages, first page 1,004,073 bytes image/jpeg.
 - Headless Edge CDP on preview, zero page errors: Settings card showed Keiyoushi (web port) 644 extensions, picker filter and toggle worked, Search "berserk" drew shelves Anime, Movies & Series, Manga, MangaDex · English, MangaPill · English; MangaPill Berserk title (120 shown chapter rows, MangaPill badge), first chapter opened 24 reader images with 7 blob images loaded (first 1200x1694); MangaFire title /manga/m2vv blocked reader listed 4 fallback links including MangaPill · Berserk. MangaDex cover images failed both direct and proxied (edge challenge); page images work.
+
+- Preview + production 2026-12-28: the embedded MangaFire reader for Overgeared (chapter 353, frame loaded page images, Other sources listed MangaDex · Overgeared); MangaPill Berserk ext title still loaded 120 chapters and 24 reader page images after the chapter-list refactor, zero console errors. The bundled MangaFire signer was re-vendored (build 3b7db448b2b1df77bf1492bb46242001, chunk polyfill-my6myr64BCzC0KQi.js) for the site and the phone asset.
 
 
 ## Timeline
@@ -61,3 +63,15 @@ MangaFire's own pages still cannot load on a Worker (mfcdn rejects `Cf-Worker`; 
   summary: "The live canary now runs site/public/js/manga-sources.js in Node against the production Worker (manga-read.mjs); 2026-12-22 run: MangaDex ch 4, 20 pages, jpeg ~1 MB; MangaPill Berserk ch 386, 24 pages, jpeg 260462 B; Asura title Overgeared 354 chapters; Asura ch 353, 24 pages, webp 233660 B"
   source: canary run 50974178399
   affects: [website-manga-sources]
+
+- time: 2026-12-28T17:41:39
+  kind: decision
+  summary: Rewrote compiled_truth to the new best understanding
+  source: "site/public/js/manga.js, manga-sources.js; preview/production verification 2026-12-28"
+  affects: [website-manga-sources]
+
+- time: 2026-12-28T17:41:39
+  kind: evidence
+  summary: "MangaFire fallback is now the embedded MangaFire reader with an Other sources panel; Overgeared Other sources listed MangaDex; MangaPill Berserk still loaded 120 chapters and 24 page images after the chapter-list refactor; bundled MangaFire signer re-vendored to build 3b7db448b2b1df77bf1492bb46242001 (site + phone asset)"
+  source: "preview/production headless Edge check 2026-12-28; server/scripts/mangafire-signer.mjs repair"
+  affects: [website-manga-sources, website-on-cloudflare-worker]

@@ -2,10 +2,12 @@
 //
 // Two kinds of titles open here:
 //   - MangaFire titles (ids without a prefix): catalogue, synopsis and chapter
-//     list come from MangaFire's browser API. Their image CDN refuses both
-//     hotlinks and Cloudflare Worker requests, so when the first page fails the
-//     reader offers the same chapter on mangafire.to and looks for the title on
-//     the reader's other enabled manga sources.
+//     list come from MangaFire's browser API. Their image CDN refuses hotlinks
+//     without a mangafire.to Referer and refuses Cloudflare Worker requests
+//     (Cf-Worker), so on the public Worker a chapter opens in MangaFire's own
+//     reader inside the reader window (an iframe), with links to the same
+//     title on the other enabled manga sources. A local Node server still
+//     shows the pages directly.
 //   - Keiyoushi (web port) titles (ids encoded by manga-sources.js): the
 //     extension bundle runs in this browser, its requests cross the Worker,
 //     and reader pages are fetched with the source's own headers.
@@ -19,6 +21,12 @@ import {
   parseExtMangaId, sourceById, extMangaTitle, extPages, extPageImage,
   extChapterSourceHref, findMangaOnSources,
 } from './manga-sources.js';
+
+// Whether this deployment's /api/manga/page can serve MangaFire pages: the
+// local Node server can, the public Cloudflare Worker cannot (mfcdn 403s
+// Worker subrequests). Probed once per page load; false opens the embedded
+// MangaFire reader instead.
+let mfPageProxy = null;
 
 function cap(value) {
   const s = String(value || '');
@@ -93,6 +101,7 @@ export async function renderManga(root, { hid, params, ctx }) {
   const openSourceLabel = isExt ? `Open on ${sourceName}` : 'Read on mangafire.to';
   let expandedDesc = false;
   let showAllCh = false;
+  let chapterQuery = '';
 
   function shelfEntry() {
     return store.savedItems().find((e) => e.key === key) || null;
@@ -195,20 +204,34 @@ export async function renderManga(root, { hid, params, ctx }) {
       });
     };
 
-    const showBlocked = (text) => {
+    /**
+     * MangaFire's own reader inside our reader window. Their CDN refuses pages
+     * fetched by this site, but a browser frame on mangafire.to loads them
+     * with its own Referer, so the chapter stays readable on the website.
+     */
+    const showEmbedded = (text) => {
       if (done || !modal.el.isConnected) return;
       done = true;
       if (guard) { clearTimeout(guard); guard = null; }
-      body.className = 'reader-state';
-      const blockedText = "MangaFire's image server blocks Cloudflare-hosted sites, so this chapter's pages cannot load here. Open the same chapter on mangafire.to, or read the title from another source.";
-      body.innerHTML = `<div class="rd-blocked">
-        <span class="ico">${icon('cloud_off')}</span>
-        <h3>Pages cannot load from MangaFire here</h3>
-        <p>${esc(text || blockedText)}</p>
-        <a class="btn btn-primary" href="${esc(chapterHref)}" target="_blank" rel="noopener noreferrer">Read this chapter on mangafire.to ${icon('open_in_new')}</a>
-        <div class="rd-other" data-other-sources></div>
-      </div>`;
-      fillOtherSources(body.querySelector('[data-other-sources]'));
+      body.className = 'reader-embed';
+      body.innerHTML = `<div class="reader-embed-note">
+          <span>${esc(text || 'MangaFire blocks its pages on this site, so this chapter opens in MangaFire’s own reader below.')}</span>
+          <button class="pbtn" type="button" data-other-toggle aria-expanded="false">${icon('book')}<span>Other sources</span></button>
+        </div>
+        <div class="rd-other reader-embed-other" data-other-sources hidden></div>
+        <iframe class="reader-embed-frame" src="${esc(chapterHref)}" title="${esc(`${details.title} — ${label}`)}" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="fullscreen" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>`;
+      const other = body.querySelector('[data-other-sources]');
+      const toggle = body.querySelector('[data-other-toggle]');
+      toggle.addEventListener('click', () => {
+        const show = other.hidden;
+        other.hidden = !show;
+        toggle.setAttribute('aria-expanded', String(show));
+        toggle.classList.toggle('active', show);
+        if (show && !other.dataset.loaded) {
+          other.dataset.loaded = '1';
+          fillOtherSources(other);
+        }
+      });
     };
 
     const showSourceError = (text) => {
@@ -228,38 +251,60 @@ export async function renderManga(root, { hid, params, ctx }) {
     };
 
     if (!isExt) {
-      guard = setTimeout(() => showBlocked(), 9000);
-      api.mangaPages(ch.id)
-        .then((pages) => {
-          if (done || !modal.el.isConnected) return;
-          const list = Array.isArray(pages) ? pages.filter((p) => p && p.url) : [];
-          if (!list.length) {
-            if (guard) { clearTimeout(guard); guard = null; }
-            showBlocked('No pages were listed for this chapter. Open it on mangafire.to instead.');
-            return;
-          }
-          body.className = 'reader-pages';
-          body.innerHTML = '';
-          list.forEach((p, i) => {
-            const img = document.createElement('img');
-            img.alt = `Page ${i + 1}`;
-            img.loading = i > 1 ? 'lazy' : 'eager';
-            img.decoding = 'async';
-            img.referrerPolicy = 'no-referrer';
-            if (i === 0) {
-              img.addEventListener('load', () => { if (guard) { clearTimeout(guard); guard = null; } });
-              img.addEventListener('error', () => showBlocked());
-            } else {
-              img.addEventListener('error', () => { img.style.display = 'none'; });
-            }
-            img.src = api.proxied(p.url);
-            body.appendChild(img);
-          });
-        })
-        .catch(() => {
+      guard = setTimeout(() => showEmbedded(), 12_000);
+      const loadMangaFireReader = async () => {
+        let list;
+        try {
+          list = await api.mangaPages(ch.id);
+        } catch (e) {
           if (guard) { clearTimeout(guard); guard = null; }
-          showBlocked();
+          showEmbedded();
+          return;
+        }
+        if (done || !modal.el.isConnected) return;
+        const pages = Array.isArray(list) ? list.filter((p) => p && p.url) : [];
+        if (!pages.length) {
+          if (guard) { clearTimeout(guard); guard = null; }
+          showEmbedded('No pages were listed for this chapter, so it opens in MangaFire’s own reader below.');
+          return;
+        }
+        // Ask the site's own image proxy once per page load. The Worker
+        // answers 502 (mfcdn refuses Worker requests); the local Node server
+        // answers the image.
+        if (mfPageProxy !== true) {
+          let ok = false;
+          try {
+            const res = await fetch(api.proxied(pages[0].url));
+            ok = res.ok && ((res.headers.get('content-type') || '').toLowerCase().startsWith('image/'));
+          } catch (e) {
+            ok = false;
+          }
+          mfPageProxy = ok;
+        }
+        if (done || !modal.el.isConnected) return;
+        if (!mfPageProxy) {
+          showEmbedded();
+          return;
+        }
+        if (guard) { clearTimeout(guard); guard = null; }
+        body.className = 'reader-pages';
+        body.innerHTML = '';
+        pages.forEach((p, i) => {
+          const img = document.createElement('img');
+          img.alt = `Page ${i + 1}`;
+          img.loading = i > 1 ? 'lazy' : 'eager';
+          img.decoding = 'async';
+          img.referrerPolicy = 'no-referrer';
+          if (i === 0) {
+            img.addEventListener('error', () => showEmbedded());
+          } else {
+            img.addEventListener('error', () => { img.style.display = 'none'; });
+          }
+          img.src = api.proxied(p.url);
+          body.appendChild(img);
         });
+      };
+      loadMangaFireReader();
       return modal;
     }
 
@@ -340,9 +385,9 @@ export async function renderManga(root, { hid, params, ctx }) {
     const genreNames = (details.genres || []).map((g) => (g && typeof g === 'object' ? g.name : String(g))).filter(Boolean);
     const authors = Array.isArray(details.authors) ? details.authors.filter(Boolean) : [];
     const genresLine = [...genreNames.slice(0, 5), authors.length ? `by ${authors.join(', ')}` : ''].filter(Boolean).join(' • ');
-    const shown = showAllCh ? chapters : chapters.slice(0, 120);
     const read = lastRead();
-    const readId = read ? String(read.chapterId) : '';
+    const firstCh = chapters.length ? chapters[chapters.length - 1] : null;
+    const canRead = !!((read && read.chapter) || firstCh);
 
     root.innerHTML = `
       <section class="detail-hero">
@@ -358,28 +403,17 @@ export async function renderManga(root, { hid, params, ctx }) {
           ${desc ? `<p class="detail-desc${expandedDesc ? '' : ' clamped'}">${esc(desc)}</p>
             ${desc.length > 260 ? `<button class="detail-more" type="button" data-more-desc>${expandedDesc ? 'Less' : 'More'}</button>` : ''}` : ''}
           <div class="detail-actions">
-            ${read && read.chapter ? `<button class="play-btn" type="button" data-continue>${icon('book')}<span>Continue · Ch. ${esc(read.number || '')}</span></button>` : ''}
-            <a class="play-btn${read && read.chapter ? ' ghost' : ''}" href="${esc(sourceHref)}" target="_blank" rel="noopener noreferrer" data-source><span>${esc(openSourceLabel)}</span>${icon('open_in_new')}</a>
+            ${read && read.chapter
+    ? `<button class="play-btn" type="button" data-continue>${icon('book')}<span>Continue · Ch. ${esc(read.number || '')}</span></button>`
+    : (firstCh ? `<button class="play-btn" type="button" data-start>${icon('book')}<span>Start reading${firstCh.number ? ` · Ch. ${esc(firstCh.number)}` : ''}</span></button>` : '')}
+            <a class="play-btn${canRead ? ' ghost' : ''}" href="${esc(sourceHref)}" target="_blank" rel="noopener noreferrer" data-source><span>${esc(openSourceLabel)}</span>${icon('open_in_new')}</a>
             <button class="icon-btn${saved ? ' active' : ''}" type="button" data-save title="${saved ? 'Remove from library' : 'Add to library'}" aria-label="${saved ? 'Remove from library' : 'Add to library'}" aria-pressed="${saved}">${icon(saved ? 'bookmark' : 'bookmark_border')}</button>
           </div>
+          ${!isExt ? '<p class="detail-note">MangaFire blocks its pages on this site, so a chapter opens in MangaFire’s own reader inside this window.</p>' : ''}
         </div>
       </section>
       <div class="detail-body">
-        <section class="section">
-          <div class="section-head">
-            <h2 class="section-title">Chapters</h2>
-            ${chapters.length ? `<span class="section-note">${chapters.length} chapter${chapters.length === 1 ? '' : 's'}</span>` : ''}
-          </div>
-          ${chapters.length
-    ? `<div class="chapter-list">${shown.map((ch) => `<button class="chapter-row${readId && String(ch.id) === readId ? ' read' : ''}" type="button" data-chapter="${esc(ch.id)}">
-              <span class="num">${ch.number ? `Ch. ${esc(ch.number)}` : 'Chapter'}</span>
-              <span class="name">${esc(ch.name || '')}</span>
-              <span class="date">${readId && String(ch.id) === readId ? 'Last read' : esc(formatDate(ch.createdAt))}</span>
-              ${icon('chevron')}
-            </button>`).join('')}</div>
-            ${chapters.length > shown.length ? `<div class="load-more-wrap" style="padding-top:18px"><button class="btn btn-soft" type="button" data-all-ch>Show all ${chapters.length} chapters</button></div>` : ''}`
-    : '<p class="shelf-note" style="padding:0">No chapters are listed for this title yet.</p>'}
-        </section>
+        <div id="chapters-slot"></div>
       </div>`;
 
     root.querySelector('[data-back]')?.addEventListener('click', () => { if (history.state && history.state.sekai) history.back(); else window.location.assign('/'); });
@@ -393,15 +427,88 @@ export async function renderManga(root, { hid, params, ctx }) {
       expandedDesc = !expandedDesc;
       paint();
     });
-    root.querySelector('[data-all-ch]')?.addEventListener('click', () => {
-      showAllCh = true;
-      paint();
-    });
     root.querySelector('[data-continue]')?.addEventListener('click', () => {
       const now = lastRead();
       if (now && now.chapter) openReader(now.chapter);
     });
-    root.querySelectorAll('[data-chapter]').forEach((btn) => {
+    root.querySelector('[data-start]')?.addEventListener('click', () => {
+      if (firstCh) openReader(firstCh);
+    });
+    paintChapters();
+  }
+
+  /** The Chapters section: a finder over long series, then the chapter rows. */
+  function chaptersSectionHtml() {
+    const query = chapterQuery.trim().toLowerCase();
+    let matches = null;
+    if (query) {
+      const ranked = [];
+      for (const ch of chapters) {
+        const num = String(ch.number || '').toLowerCase();
+        const name = String(ch.name || '').toLowerCase();
+        let rank = -1;
+        if (num === query) rank = 0;
+        else if (num.startsWith(query)) rank = 1;
+        else if (num.includes(query) || name.includes(query)) rank = 2;
+        if (rank >= 0) ranked.push({ ch, rank });
+      }
+      matches = ranked.sort((a, b) => a.rank - b.rank).map((row) => row.ch);
+    }
+    const shown = matches ? matches.slice(0, 300) : (showAllCh ? chapters : chapters.slice(0, 120));
+    const read = lastRead();
+    const readId = read ? String(read.chapterId) : '';
+    const finder = chapters.length > 12
+      ? `<div class="chapter-tools">
+          <div class="chapter-find">${icon('search')}<input id="ch-find" type="search" placeholder="Find a chapter by number or name" aria-label="Find a chapter" autocomplete="off" spellcheck="false" value="${esc(chapterQuery)}"></div>
+          ${matches ? `<span class="section-note">${matches.length} match${matches.length === 1 ? '' : 'es'}</span>` : ''}
+        </div>`
+      : '';
+    let listHtml;
+    if (!chapters.length) listHtml = '<p class="shelf-note" style="padding:0">No chapters are listed for this title yet.</p>';
+    else if (!shown.length) listHtml = `<p class="shelf-note" style="padding:0">No chapters match “${esc(chapterQuery.trim())}”.</p>`;
+    else {
+      listHtml = `<div class="chapter-list">${shown.map((ch) => `<button class="chapter-row${readId && String(ch.id) === readId ? ' read' : ''}" type="button" data-chapter="${esc(ch.id)}">
+              <span class="num">${ch.number ? `Ch. ${esc(ch.number)}` : 'Chapter'}</span>
+              <span class="name">${esc(ch.name || '')}</span>
+              <span class="date">${readId && String(ch.id) === readId ? 'Last read' : esc(formatDate(ch.createdAt))}</span>
+              ${icon('chevron')}
+            </button>`).join('')}</div>`;
+      if (!matches && chapters.length > shown.length) {
+        listHtml += `<div class="load-more-wrap" style="padding-top:18px"><button class="btn btn-soft" type="button" data-all-ch>Show all ${chapters.length} chapters</button></div>`;
+      }
+    }
+    return `<section class="section">
+        <div class="section-head">
+          <h2 class="section-title">Chapters</h2>
+          ${chapters.length ? `<span class="section-note">${chapters.length} chapter${chapters.length === 1 ? '' : 's'}</span>` : ''}
+        </div>
+        ${finder}
+        ${listHtml}
+      </section>`;
+  }
+
+  function paintChapters() {
+    const slot = root.querySelector('#chapters-slot');
+    if (!slot) return;
+    slot.innerHTML = chaptersSectionHtml();
+    const find = slot.querySelector('#ch-find');
+    if (find) {
+      find.addEventListener('input', () => {
+        const pos = find.selectionStart;
+        chapterQuery = find.value;
+        paintChapters();
+        const again = root.querySelector('#ch-find');
+        if (again) {
+          again.focus({ preventScroll: true });
+          try { again.setSelectionRange(pos, pos); } catch (e) { /* search inputs may refuse */ }
+        }
+      });
+    }
+    slot.querySelector('[data-all-ch]')?.addEventListener('click', () => {
+      showAllCh = true;
+      paintChapters();
+    });
+    slot.querySelectorAll('[data-chapter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const ch = chapters.find((c) => String(c.id) === String(btn.dataset.chapter));
         if (ch) openReader(ch);

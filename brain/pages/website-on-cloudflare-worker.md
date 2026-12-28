@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [website, cloudflare, sites, mangafire, anilist]
 created: "2026-12-18T04:20:08"
-updated: "2026-12-22T01:20:12"
+updated: "2026-12-28T17:41:39"
 ---
 
 <!-- compiled_truth -->
@@ -36,9 +36,22 @@ Sites cannot run Node servers, containers or browsers, so the Worker keeps only 
 - **Keiyoushi web sources**: the browser runs Tsuyoushi bundles of Keiyoushi extensions (`site/public/js/manga-sources.js` + vendored cheerio); their HTTP calls cross the Worker through `/api/manga/proxy`, repository files through `/api/manga/file` and covers through `/api/manga/img`. See [[website-manga-sources]].
 - **SEKAI account**: `site/public/js/account.js` calls the Supabase auth and `sync_*` RPCs directly with the publishable key; row-level security scopes rows to the account.
 
-## Constraint: MangaFire reader pages cannot load on the website
+## MangaFire reader pages: the embedded reader
 
-MangaFire's image CDN (mfcdn) answers only requests with `Referer: https://mangafire.to/`, and additionally answers 403 to any request carrying `Cf-Worker`. Cloudflare adds `Cf-Worker` to every Worker subrequest, and it cannot be removed or changed from the Worker (measured 2026-12-18: Node fetch with the header → 403, without → 200; production Worker fetch → 403; redirect hops and `cf.image` do not help). Local Node/Java servers set the Referer and work, which is why the apps and the local web client read pages normally. On the website the reader modal shows a note and a plain `<a target="_blank">` button to the same chapter on mangafire.to (`https://mangafire.to/title/<hid>/chapter/<chapterId>`, verified in a real browser). Search, filters, title pages, chapter lists and covers still work on the website. See [[manga-cdn-page-referer]]. Manga pages do load on the website from enabled Keiyoushi web sources, and the blocked MangaFire reader lists matches for the title on those sources; see [[website-manga-sources]].
+MangaFire's image CDN (mfcdn) answers only requests with `Referer: https://mangafire.to/`, and additionally answers 403 to any request carrying `Cf-Worker`. Cloudflare adds `Cf-Worker` to every Worker subrequest and it cannot be removed or changed from the Worker (measured 2026-12-18: Node fetch with the header → 403, without → 200; production Worker fetch → 403; redirect hops and `cf.image` do not help; raw TCP sockets cannot reach a site behind Cloudflare either). Local Node/Java servers set the Referer and work.
+
+**The way around (2026-12-28):** a MangaFire chapter opens in MangaFire's own reader inside our reader window, as a sandboxed `<iframe>` to `https://mangafire.to/title/<hid>/chapter/<chapterId>` (`sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"`, no popups; mangafire.to sends no X-Frame-Options or frame-ancestors CSP). The framed page loads its pages with its own origin as Referer. `manga.js` probes `/api/manga/page` once per page load with the first page URL: an image answer keeps the direct page list (local Node server), a 502 (the Worker) uses the embedded reader for every MangaFire chapter. Our bar keeps the title, chapter label, close button and the mangafire.to link; a strip below it reads that pages load in MangaFire's reader and its **Other sources** button lazily lists the title on the enabled Keiyoushi web sources (`findMangaOnSources`). The MangaFire title page carries a note that chapters open in MangaFire's reader inside the window. Search, filters, title lists and covers still work on the website. See [[manga-cdn-page-referer]].
+
+## Front-end behaviour added 2026-12-28
+
+- **Shelf drag**: shelf rows (Home, Search, Library) and episode rows (`.ep-row`) drag sideways with the mouse (`pointerdown/move/up` in `initShelfRows`, `app.js`). Past 6 px it captures the pointer, sets `scrollLeft` and swallows the click so the dragged card does not open; touch keeps native scrolling. `.shelf-row` gets `scroll-padding: 0 var(--pad)` so rows start at scrollLeft 0.
+- **Shelf arrows**: on desktop (hover + ≥761px) each side with more cards shows a `.shelf-arrow` (`can-prev` / `can-next`, set on scroll and by a MutationObserver on `#view`); clicking scrolls ~80% of the row width with a small `setInterval` ease (rAF is paused in headless Edge, and smooth `scrollBy` was ignored right after a mouse drag).
+- **Chapter finder**: manga/ext title pages show `#ch-find` when there are more than 12 chapters: filters by number or name (exact number, then prefix, then other matches), shows matches out of the 120 cap up to 300, re-renders `#chapters-slot` and keeps input focus.
+- **Start reading**: a title page with chapters but no last-read chapter shows a primary **Start reading · Ch. <oldest>` button (`chapters[chapters.length - 1]`) opening our reader; **Continue** replaces it once a chapter was opened. The external source link becomes the ghost button whenever a reading button is shown.
+
+Verified 2026-12-28 in headless Edge CDP on preview, production and a local Node stand-in, 27/27 checks each: library shelves overflow and drag (scrollLeft 0→290, no navigation, no stuck class), next arrow scrolls 290→1160, Overgeared MangaFire title 693 chapters with the embed note, finder 120→1 for "353" with exact chapter first, Start reading opens the embedded chapter and the title then shows Continue, embedded MangaFire reader loaded 6/6 page images in the frame, Other sources listed MangaDex · Overgeared, reader closes, zero console errors. A MangaPill Berserk check on preview: 120 chapters, finder shown, Start reading opened 24 page images in our own reader (no embed), zero console errors.
+
+Manga pages do load on the website from enabled Keiyoushi web sources; the embedded MangaFire reader's Other sources panel lists matches for the title on those sources. See [[website-manga-sources]].
 
 ## Other limits
 
@@ -149,3 +162,15 @@ MangaFire's image CDN (mfcdn) answers only requests with `Referer: https://manga
   summary: "The website's MangaFire signer now updates itself in the browser from the CDN build manifest; production and preview deployed and verified in Edge headless (fresh rebuild, retired-key 403 -> rebuild -> 200, next load no rebuild)."
   source: "sites deploy mf-selfupdate-preview-20261222a / mf-selfupdate-prod-20261222a, Edge headless 2026-12-22"
   affects: [website-on-cloudflare-worker]
+
+- time: 2026-12-28T17:41:39
+  kind: decision
+  summary: Rewrote compiled_truth to the new best understanding
+  source: "site/public/js/manga.js, app.js, ui.js, style.css; preview/production verification 2026-12-28"
+  affects: [website-on-cloudflare-worker]
+
+- time: 2026-12-28T17:41:39
+  kind: decision
+  summary: "MangaFire chapters now open in an embedded MangaFire reader (sandboxed mangafire.to iframe) inside our reader window on the Worker; shelf and episode rows drag sideways with the mouse plus hover arrows on desktop; manga title pages get a chapter finder and a Start reading button. Preview and production deployed and verified 27/27 in headless Edge."
+  source: "site/public/js/manga.js, app.js, ui.js, style.css, site/README.md; sites deploy 2026-12-28"
+  affects: [website-on-cloudflare-worker, website-manga-sources]

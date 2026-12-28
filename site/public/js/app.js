@@ -243,9 +243,134 @@ document.addEventListener('click', (e) => {
 
 window.addEventListener('popstate', () => renderRoute({ scroll: false }));
 
+/* ------------------------------------------------ shelf rows: drag + arrows */
+
+// A mouse cannot swipe a shelf row the way a finger can, so pressing on a row
+// and dragging scrolls it sideways. A drag never opens the card it started on.
+// The arrow buttons scroll the same row a page at a time, and are shown (on
+// hover, on desktop only) only for the side a row has more cards on. Episode
+// rows on title pages (`.ep-row`) can be dragged too.
+const DRAG_ROW_SELECTOR = '.shelf-row, .ep-row';
+
+function initShelfRows() {
+  let drag = null;
+  let swallowClickUntil = 0;
+  const scrollTokens = new WeakMap();
+
+  // The arrow's own short animation: smooth scrollBy is cancelled or ignored
+  // in some browsers right after a mouse drag on the same row.
+  function scrollRowTo(row, to, ms = 240) {
+    const token = (scrollTokens.get(row) || 0) + 1;
+    scrollTokens.set(row, token);
+    const from = row.scrollLeft;
+    const max = Math.max(0, row.scrollWidth - row.clientWidth);
+    const target = Math.max(0, Math.min(max, to));
+    if (Math.abs(target - from) < 1) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      row.scrollLeft = target;
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (scrollTokens.get(row) !== token || !row.isConnected) { clearInterval(timer); return; }
+      const t = Math.min(1, (Date.now() - started) / ms);
+      const eased = 1 - Math.pow(1 - t, 3);
+      row.scrollLeft = from + (target - from) * eased;
+      if (t >= 1) clearInterval(timer);
+    }, 16);
+  }
+
+  function syncArrows(row) {
+    const scroller = row.closest ? row.closest('.shelf-scroller') : null;
+    if (!scroller) return;
+    const max = row.scrollWidth - row.clientWidth;
+    scroller.classList.toggle('can-prev', row.scrollLeft > 2);
+    scroller.classList.toggle('can-next', max > 2 && row.scrollLeft < max - 2);
+  }
+
+  function endDrag(e) {
+    if (!drag) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== drag.pointerId) return;
+    const d = drag;
+    drag = null;
+    d.row.classList.remove('dragging');
+    try { if (d.row.hasPointerCapture(d.pointerId)) d.row.releasePointerCapture(d.pointerId); } catch (err) { /* ignore */ }
+    if (d.moved) swallowClickUntil = Date.now() + 120;
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' || e.button !== 0) return;
+    const row = e.target.closest ? e.target.closest(DRAG_ROW_SELECTOR) : null;
+    if (!row || row.scrollWidth <= row.clientWidth + 1) return;
+    scrollTokens.set(row, (scrollTokens.get(row) || 0) + 1);
+    drag = { row, pointerId: e.pointerId, startX: e.clientX, startLeft: row.scrollLeft, moved: false };
+  });
+
+  document.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    if (!drag.moved) {
+      if (Math.abs(dx) < 6) return;
+      drag.moved = true;
+      drag.row.classList.add('dragging');
+      try { drag.row.setPointerCapture(drag.pointerId); } catch (err) { /* ignore */ }
+    }
+    e.preventDefault();
+    drag.row.scrollLeft = drag.startLeft - dx;
+  }, { passive: false });
+
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+  window.addEventListener('blur', endDrag);
+
+  document.addEventListener('click', (e) => {
+    if (Date.now() > swallowClickUntil) return;
+    swallowClickUntil = 0;
+    if (!(e.target.closest && e.target.closest(DRAG_ROW_SELECTOR))) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+
+  // Card images are draggable by default; let the row drag instead.
+  document.addEventListener('dragstart', (e) => {
+    if (e.target.closest && e.target.closest(DRAG_ROW_SELECTOR)) e.preventDefault();
+  });
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest ? e.target.closest('[data-shelf-scroll]') : null;
+    if (!btn) return;
+    const scroller = btn.closest('.shelf-scroller');
+    const row = scroller && scroller.querySelector('.shelf-row');
+    if (!row) return;
+    const step = Math.max(240, Math.round(row.clientWidth * 0.8));
+    scrollRowTo(row, row.scrollLeft + (btn.dataset.shelfScroll === 'prev' ? -step : step));
+  });
+
+  document.addEventListener('scroll', (e) => {
+    const row = e.target;
+    if (row && row.classList && row.classList.contains('shelf-row')) syncArrows(row);
+  }, true);
+
+  const view = document.getElementById('view') || document.body;
+  const observer = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      for (const node of m.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.classList && node.classList.contains('shelf-row')) syncArrows(node);
+        else if (node.querySelectorAll) node.querySelectorAll('.shelf-row').forEach(syncArrows);
+      }
+    }
+  });
+  observer.observe(view, { childList: true, subtree: true });
+  window.addEventListener('resize', () => {
+    document.querySelectorAll('.shelf-row').forEach(syncArrows);
+  });
+}
+
 function boot() {
   applyTheme(store.getSettings().theme);
   renderSideAccount();
+  initShelfRows();
   window.addEventListener('sekai:account', () => { renderSideAccount(); renderRoute({ scroll: false }); });
   window.addEventListener('sekai:profile', () => renderSideAccount());
   window.addEventListener('sekai:account-status', (e) => {
