@@ -22,10 +22,12 @@ static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
 | --- | --- |
 | `worker.js` | zero-dependency Worker: `/api/anime/*` (LunarX episodes/player), `/api/fmovies/*` (TMDB + cinehd doors), `/api/manga/page` (MangaFire image proxy), `/api/manga/proxy` (browser manga extension fetch proxy), `/api/manga/file` (repository index/bundle fetch), `/api/manga/img` (source image proxy with Referer), `/api/mal/token` and `/api/mal/v2/*`; stubs for routes the site does not have; everything else goes to `env.ASSETS` |
 | `manifest.json` | Sites deploy manifest: `worker.js` as an ES module, assets from `public`, SPA fallback |
-| `public/index.html` | site shell: icon rail, `#side-account` profile chip, `#view`, modal and toast roots, theme boot script; adds `is-landing` on `/` before first paint |
+| `public/index.html` | site shell: icon rail, `#side-account` profile chip, `#view`, modal and toast roots, theme boot script, manifest and icon links; adds `is-landing` on `/` before first paint |
+| `public/sw.js` | service worker: keeps the page files in the `sekai-shell-v1` cache and answers from it when the network is slow or gone (API calls are never cached) |
+| `public/manifest.webmanifest`, `public/icons/` | web app manifest and icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`) so the site can be installed on a phone or desktop |
 | `public/style.css` | desktop look: tokens, 12 `[data-theme]` palettes, hero, shelves, detail pages, modals/player, account card and profile chips, chapter read marks, mobile bottom bar (≤760px) |
 | `public/landing.css` | nuvio.tv-style home page: `#07080B` stage, fixed pill header, hero, device mockups, tabs, feature bands, service row, release list, legal footer; hides the app rail under `body.is-landing` |
-| `public/assets/screens/` | `web-home.jpg`, `web-mobile.jpg`, `web-shelf.jpg` — screenshots of the web app used on the home page |
+| `public/assets/screens/` | `web-home.jpg`, `web-mobile.jpg`, `web-shelf.jpg`, `web-reader.jpg` — screenshots of the web app and its manga reader used on the home page |
 | `public/fonts/` | JetBrains Sans (regular, semibold, bold) |
 | `public/js/app.js` | History API router: `/` (landing), `/home` (web app home), `/search`, `/library`, `/settings`, `/anime/:id`, `/movies/:type/:slug`, `/manga/:hid`; sidebar account chip and profile picker modal |
 | `public/js/landing.js` | home page view: device tabs (Phone / Desktop / Web), mobile menu, live GitHub release list, desktop release link, deep link to `#get` |
@@ -126,7 +128,28 @@ the site uses the same SEKAI account as the desktop app and the phone app:
   sources** panel that lists matches on the enabled sources. MangaDex and
   MangaPill start on. A title page has a chapter finder (number or name) for
   long series, and **Start reading** opens the first chapter in the reader when
-  there is no last-read chapter yet.
+  there is no last-read chapter yet. Chapters already opened show a read check
+  and **Mark earlier chapters read** (one tap, in reading order) fills in the
+  chapters before the last-read one; **Settings → Clear manga read marks**
+  clears those local marks. The Library gathers saved titles that got new
+  chapters or episodes in **New chapters** / **New episodes** shelves.
+- Our own manga reader (extension sources, and a local MangaFire proxy): the
+  bar has **previous chapter** and **next chapter** buttons; the layout row
+  switches between **Strip**, **Single** and **Double** pages. Single and Double
+  flip with the arrow keys (left arrow goes forward in right-to-left, the
+  default; the direction button switches it), while Strip scrolls with the
+  arrow keys, Space and Page Up/Down. **Wide** makes the strip wider on large
+  windows. The page you stop on is saved on this device and reopening the
+  chapter jumps back to it. An end-of-chapter card holds **Next chapter** and
+  **Back to chapters**, and a page that fails shows a retry button. Next and
+  Previous skip a chapter number listed twice (two scanlations). The embedded
+  MangaFire reader keeps the same previous/next chapter buttons.
+- Installable and offline shell: `/manifest.webmanifest`, icons and `sw.js`
+  register a service worker that keeps the page files (HTML, CSS, JS, fonts,
+  icons, screenshots) in the `sekai-shell-v1` cache and serves them when the
+  network is gone. The landing page's Web tab shows **Install web app** when the
+  browser offers the install prompt. API calls and other origins are never
+  cached.
 - Shelf and episode rows can be dragged sideways with the mouse (a drag never
   opens the card it started on); on desktop a hover arrow scrolls a row one
   page at a time, shown only for the side that has more cards. This works on

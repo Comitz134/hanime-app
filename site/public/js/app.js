@@ -371,6 +371,11 @@ function boot() {
   applyTheme(store.getSettings().theme);
   renderSideAccount();
   initShelfRows();
+  // The offline shell and install support: the service worker keeps a copy of
+  // the page files and answers with it when the network is slow or gone.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => { /* optional: the site works without it */ });
+  }
   window.addEventListener('sekai:account', () => { renderSideAccount(); renderRoute({ scroll: false }); });
   window.addEventListener('sekai:profile', () => renderSideAccount());
   window.addEventListener('sekai:account-status', (e) => {

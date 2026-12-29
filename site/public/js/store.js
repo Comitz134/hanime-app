@@ -14,6 +14,8 @@ const LIB_KEY = 'sekai:web:library:v1';
 const SETTINGS_KEY = 'sekai:web:settings:v1';
 const SEARCH_KEY = 'sekai:web:searches:v1';
 const PROFILE_KEY = 'sekai:web:profile:v1';
+const READER_KEY = 'sekai:web:reader:v1';
+const READ_KEY = 'sekai:web:manga-read:v1';
 
 function read(key, fallback) {
   try {
@@ -418,11 +420,78 @@ export function mergeMangaRows(rows) {
   return changed;
 }
 
+/* ------------------------------------------------- manga reader positions */
+// Where each chapter was left (0-based page index), kept on this device only.
+
+export function getReaderPos(hid, chapterId) {
+  const all = read(READER_KEY, {});
+  const item = all[`${String(hid)}|${String(chapterId)}`];
+  return item && Number.isFinite(Number(item.page)) ? item : null;
+}
+
+export function setReaderPos(hid, chapterId, page, pages) {
+  const key = `${String(hid)}|${String(chapterId)}`;
+  const all = read(READER_KEY, {});
+  all[key] = {
+    page: Math.max(0, Math.floor(Number(page) || 0)),
+    pages: Math.max(0, Math.floor(Number(pages) || 0)),
+    at: Date.now(),
+  };
+  const keys = Object.keys(all);
+  if (keys.length > 300) {
+    keys.sort((a, b) => (Number(all[a] && all[a].at) || 0) - (Number(all[b] && all[b].at) || 0));
+    while (keys.length > 300) delete all[keys.shift()];
+  }
+  write(READER_KEY, all);
+}
+
+/* ---------------------------------------------------- manga read chapters */
+// Which chapters of a title were opened here. Kept on this device; the shelf
+// and the last-read chapter stay the only manga marks the account carries.
+
+export function readChapters(titleId) {
+  const all = read(READ_KEY, {});
+  const ids = all[String(titleId)];
+  return new Set(Array.isArray(ids) ? ids.map(String) : []);
+}
+
+export function markChapterRead(titleId, chapterId) {
+  return markChaptersRead(titleId, [chapterId]);
+}
+
+export function markChaptersRead(titleId, chapterIds) {
+  const id = String(titleId || '');
+  const ids = (Array.isArray(chapterIds) ? chapterIds : [chapterIds])
+    .map((c) => String(c && typeof c === 'object' ? (c.id || '') : c))
+    .filter(Boolean);
+  if (!id || !ids.length) return 0;
+  const all = read(READ_KEY, {});
+  const have = new Set(Array.isArray(all[id]) ? all[id].map(String) : []);
+  let added = 0;
+  for (const cid of ids) {
+    if (!have.has(cid)) { have.add(cid); added += 1; }
+  }
+  if (added) {
+    all[id] = Array.from(have).slice(-4000);
+    write(READ_KEY, all);
+  }
+  return added;
+}
+
+export function clearReadMarks() {
+  write(READ_KEY, {});
+}
+
 /* ---------------------------------------------------------- settings */
 
 export function getSettings() {
   const s = read(SETTINGS_KEY, {});
-  return { theme: typeof s.theme === 'string' ? s.theme : 'white' };
+  return {
+    theme: typeof s.theme === 'string' ? s.theme : 'white',
+    readerMode: ['strip', 'single', 'double'].includes(s.readerMode) ? s.readerMode : 'strip',
+    readerDir: s.readerDir === 'ltr' ? 'ltr' : 'rtl',
+    readerWide: s.readerWide === true,
+  };
 }
 
 export function setSetting(key, value) {

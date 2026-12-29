@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [manga, sources, website, keiyoushi, cloudflare]
 created: "2026-12-20T03:11:07"
-updated: "2026-12-28T17:41:39"
+updated: "2026-12-29T00:27:09"
 ---
 
 <!-- compiled_truth -->
@@ -17,11 +17,13 @@ The website reads manga pages from enabled Keiyoushi sources that run in the bro
 
 ## Reading, search and ids
 
-Source-aware titles use ids `ext.<base64url(sourceId)>.<base64url(mangaUrl)>` (MangaFire ids unchanged). `manga.js` opens extension titles through `fetchMangaUpdate({url, title})`, maps chapters and pages to the site shapes, and the reader fetches each page with the extension's own `getImage` (headers, tokens and image composition) and shows the returned bytes as object URLs, loading pages lazily with IntersectionObserver. Search asks every enabled source and draws one shelf per source (`name · language`) while MangaFire keeps its shelf; Search -> Manga Discover adds a popular shelf per enabled source under the MangaFire grid. MangaDex (`kei:all.mangadex:en`) and MangaPill (`kei:en.mangapill:en`) are enabled by default so pages load on a first visit. Save, Continue Reading (`?read=`), History and the account manga shelf work with the composite ids.
+Source-aware titles use ids `ext.<base64url(sourceId)>.<base64url(mangaUrl)>` (MangaFire ids unchanged). `manga.js` opens extension titles through `fetchMangaUpdate({url, title})`, maps chapters and pages to the site shapes, and the reader fetches each page with the extension's own `getImage` (headers, tokens and image composition) and shows the returned bytes as object URLs, loading pages lazily with IntersectionObserver. Search asks every enabled source and draws one shelf per source (`name · language`) while MangaFire keeps its shelf; Search -> Manga Discover adds a popular shelf per enabled source under the MangaFire grid. MangaDex (`kei:all.mangadex:en`) and MangaPill (`kei:en.mangapill:en`) are enabled by default so pages load on a first visit. Save, Continue Reading (`?read=`), History and the account manga shelf work with the composite ids. Since 2026-12-29 chapters are ordered by chapter number (`readingOrder`), so Start reading opens the lowest chapter number and reader Next/Previous skip a chapter number listed twice; our own reader offers Strip (default), Single and Double layouts, saves the page position per chapter locally (`sekai:web:reader:v1`), and title pages keep local read marks (`sekai:web:manga-read:v1`) with **Mark earlier chapters read**.
 
 ## MangaFire fallback
 
 MangaFire's own pages still cannot be fetched by a Worker (mfcdn rejects `Cf-Worker`; see [[website-on-cloudflare-worker]]). Since 2026-12-28 the MangaFire chapter opens in MangaFire's own reader embedded in our reader window (a sandboxed iframe to mangafire.to) instead of a blocked card; a local server that proxies the pages still gets the direct page list after the `/api/manga/page` probe. An **Other sources** button in the embedded strip lazily runs `findMangaOnSources(title)` and lists matching titles on the enabled web sources (for example MangaDex · Overgeared, MangaPill · Berserk), which open our own reader where pages load.
+
+Verified 2026-12-29 on preview and production (headless Edge CDP, 50/50 checks, including the own reader layout/resume/read-marks flows on MangaPill Berserk and the embedded MangaFire reader Next button; see [[website-on-cloudflare-worker]]).
 
 ## Verified
 
@@ -74,4 +76,16 @@ MangaFire's own pages still cannot be fetched by a Worker (mfcdn rejects `Cf-Wor
   kind: evidence
   summary: "MangaFire fallback is now the embedded MangaFire reader with an Other sources panel; Overgeared Other sources listed MangaDex; MangaPill Berserk still loaded 120 chapters and 24 page images after the chapter-list refactor; bundled MangaFire signer re-vendored to build 3b7db448b2b1df77bf1492bb46242001 (site + phone asset)"
   source: "preview/production headless Edge check 2026-12-28; server/scripts/mangafire-signer.mjs repair"
+  affects: [website-manga-sources, website-on-cloudflare-worker]
+
+- time: 2026-12-29T00:27:08
+  kind: decision
+  summary: Rewrote compiled_truth to the new best understanding
+  source: "site/public/js/manga.js, store.js; preview+production verification 2026-12-29"
+  affects: [website-manga-sources]
+
+- time: 2026-12-29T00:27:09
+  kind: decision
+  summary: "Own reader orders chapters by chapter number (readingOrder), Start reading opens the lowest number, Next/Previous skip duplicate chapter numbers; newest chapters and library new-chapter checks use mangaChapterList (parseExtMangaId/sourceById) instead of the MangaFire API for ext ids."
+  source: "site/public/js/manga.js, library.js; 2026-12-29"
   affects: [website-manga-sources, website-on-cloudflare-worker]

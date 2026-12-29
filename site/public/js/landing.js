@@ -12,6 +12,23 @@ const DESKTOP_RELEASE_FALLBACK = `${RELEASES}/tag/desktop-v1.0.11`;
 const HOME = '/home';
 const SETTINGS = '/settings';
 
+/* ------------------------------------------------------------ install prompt */
+// The browser fires this when the site can be installed as an app (manifest
+// and service worker in place). Keep it until the Web tab's button asks for it.
+
+let installPrompt = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installPrompt = e;
+    try { window.dispatchEvent(new Event('sekai:install-ready')); } catch (err) { /* ignore */ }
+  });
+  window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    try { window.dispatchEvent(new Event('sekai:install-ready')); } catch (err) { /* ignore */ }
+  });
+}
+
 /* ------------------------------------------------------------------- icons */
 
 const STROKE = {
@@ -226,8 +243,8 @@ export function renderLanding(root, ctx) {
       <div class="nv-panel" id="nv-panel-web" role="tabpanel" aria-labelledby="nv-tab-web" hidden>
         <div class="nv-panel-copy">
           <h3>SEKAI in your browser</h3>
-          <p>Open the web app and sign in with the same account. Your profiles, saved titles, watch progress, history and manga shelf come with you. Nothing to install.</p>
-          <p class="nv-panel-note">Manga chapters found on the web open on MangaFire. The phone app has its own reader.</p>
+          <p>Open the web app and sign in with the same account. Your profiles, saved titles, watch progress, history and manga shelf come with you. Read manga in the page from MangaDex, MangaPill and hundreds more web sources.</p>
+          <p class="nv-panel-note">Install it to your home screen or desktop and it opens like an app, with a basic copy kept for offline use. On iPhone and iPad, use Share → Add to Home Screen.</p>
         </div>
         <div class="nv-panel-side">
           <div class="nv-client-marks" aria-label="Browser platforms">
@@ -235,7 +252,8 @@ export function renderLanding(root, ctx) {
             ${mark(sIcon('phone'), 'Phone browser', true)}
           </div>
           <div class="nv-panel-actions">
-            <a class="nv-btn nv-btn-primary" href="${HOME}" data-link>Open the web app</a>
+            <button class="nv-btn nv-btn-primary" type="button" data-install-app hidden>${sIcon('download')}Install web app</button>
+            <a class="nv-btn nv-btn-primary" href="${HOME}" data-link data-open-web>Open the web app</a>
             <a class="nv-btn nv-btn-ghost" href="${SETTINGS}" data-link>Sign in</a>
           </div>
         </div>
@@ -309,11 +327,11 @@ export function renderLanding(root, ctx) {
           <div class="nv-feature-copy">
             <p class="nv-spec">Catalogue</p>
             <h3 class="nv-h3">Anime, manga, movies and series. One place.</h3>
-            <p class="nv-body">Trending anime, films, series and manga sit in the same search and library. Pick a source that is up and watch in the player. On the phone app, MangaFire chapters open in the app's own reader.</p>
+            <p class="nv-body">Trending anime, films, series and manga sit in the same search and library. Pick a source that is up and watch in the player. Drag any row sideways to see more, and everything stays in step with your account.</p>
             <ul class="nv-feature-list">
               <li>${sIcon('check')}<span>Anime catalogues from AniList</span></li>
               <li>${sIcon('check')}<span>Movies and TV from TMDB</span></li>
-              <li>${sIcon('check')}<span>Manga from MangaFire, with a reader in the phone app</span></li>
+              <li>${sIcon('check')}<span>Manga from MangaFire and hundreds of web sources</span></li>
             </ul>
           </div>
           <div class="nv-feature-art">
@@ -323,6 +341,28 @@ export function renderLanding(root, ctx) {
                 <span class="nv-window-url">sekai-v0ij29.freebuff.site/home</span>
               </div>
               <img src="/assets/screens/web-home.jpg" width="1280" height="800" alt="The SEKAI home screen in a browser window" loading="lazy">
+            </div>
+          </div>
+        </div>
+
+        <div class="nv-feature nv-feature-flip">
+          <div class="nv-feature-copy">
+            <p class="nv-spec">Manga</p>
+            <h3 class="nv-h3">Manga that reads well in the browser.</h3>
+            <p class="nv-body">Open a chapter from MangaDex, MangaPill or another enabled source in our own reader. Pick a strip, single pages or two pages, flip with the arrow keys, and come back to the page you stopped on. MangaFire titles open in MangaFire's own reader, with one button to switch to another source.</p>
+            <ul class="nv-feature-list">
+              <li>${sIcon('check')}<span>Strip, single-page and two-page layouts, right to left or left to right</span></li>
+              <li>${sIcon('check')}<span>Remembers your page, then moves on to the next chapter</span></li>
+              <li>${sIcon('check')}<span>Chapter finder for long series, and earlier chapters marked read in one tap</span></li>
+            </ul>
+          </div>
+          <div class="nv-feature-art">
+            <div class="nv-window">
+              <div class="nv-window-bar">
+                <span class="nv-window-dot"></span><span class="nv-window-dot"></span><span class="nv-window-dot"></span>
+                <span class="nv-window-url">sekai-v0ij29.freebuff.site/manga</span>
+              </div>
+              <img src="/assets/screens/web-reader.jpg" width="1280" height="800" alt="The SEKAI manga reader in a browser window, showing a page with chapter controls" loading="lazy">
             </div>
           </div>
         </div>
@@ -443,6 +483,35 @@ export function renderLanding(root, ctx) {
   const onKey = (e) => { if (e.key === 'Escape' && menu && !menu.hidden) setMenu(false); };
   document.addEventListener('keydown', onKey);
   if (ctx) ctx.onCleanup(() => document.removeEventListener('keydown', onKey));
+
+  /* -------------------------------------------------------------- install app */
+
+  const syncInstall = () => {
+    const btn = root.querySelector('[data-install-app]');
+    const open = root.querySelector('[data-open-web]');
+    const can = !!installPrompt;
+    if (btn) btn.hidden = !can;
+    if (open) {
+      open.classList.toggle('nv-btn-primary', !can);
+      open.classList.toggle('nv-btn-ghost', can);
+    }
+  };
+  root.querySelector('[data-install-app]')?.addEventListener('click', async () => {
+    if (!installPrompt) return;
+    const prompt = installPrompt;
+    const btn = root.querySelector('[data-install-app]');
+    if (btn) btn.disabled = true;
+    try {
+      prompt.prompt();
+      await prompt.userChoice;
+    } catch (e) { /* the browser refused: nothing more to do */ }
+    installPrompt = null;
+    if (btn) btn.disabled = false;
+    syncInstall();
+  });
+  window.addEventListener('sekai:install-ready', syncInstall);
+  syncInstall();
+  if (ctx) ctx.onCleanup(() => window.removeEventListener('sekai:install-ready', syncInstall));
 
   /* ------------------------------------------------------------- latest releases */
 

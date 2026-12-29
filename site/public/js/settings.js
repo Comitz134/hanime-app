@@ -92,7 +92,7 @@ export function renderSettings(root, ctx) {
         <div><div class="t">Sync now</div><div class="d" id="account-note">${esc(syncNote || 'Pull the account\u2019s library, watching, history and manga shelf, and push what this browser has.')}</div></div>
         <button class="btn btn-primary" type="button" id="acc-sync">Sync now</button>
       </div>
-      <p class="acc-small">Not synced, by design: watched episode marks and recent searches stay on this browser. The manga shelf and last chapter you opened sync; the last page stays on this device. Manga sources stay on this browser.</p>
+      <p class="acc-small">Not synced, by design: watched episode marks, manga chapter read marks and recent searches stay on this browser. The manga shelf and last chapter you opened sync; the last page, the reader layout and manga sources stay on this browser.</p>
     </section>`;
   };
 
@@ -149,6 +149,10 @@ export function renderSettings(root, ctx) {
           <div class="set-row">
             <div><div class="t">Clear watch history</div><div class="d">Removes the History shelf. Saved titles and Continue Watching stay.</div></div>
             <button class="btn btn-soft" type="button" id="clear-history">Clear</button>
+          </div>
+          <div class="set-row">
+            <div><div class="t">Clear manga read marks</div><div class="d">Removes the read check marks on manga chapter lists in this browser. Saved titles, your place and the page you stopped on stay.</div></div>
+            <button class="btn btn-soft" type="button" id="clear-read">Clear</button>
           </div>
           <div class="set-row">
             <div><div class="t">Clear library and watch progress</div><div class="d">Removes saved titles, watched marks, Continue Watching and Continue Reading on this profile${account.signedIn() ? ', and on the account for this profile' : ''}.</div></div>
@@ -469,6 +473,11 @@ export function renderSettings(root, ctx) {
     root.querySelector('#clear-history')?.addEventListener('click', () => {
       store.clearHistory();
       toast('Watch history cleared');
+    });
+
+    root.querySelector('#clear-read')?.addEventListener('click', () => {
+      store.clearReadMarks();
+      toast('Manga read marks cleared');
     });
 
     root.querySelector('#clear-lib')?.addEventListener('click', () => {

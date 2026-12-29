@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [website, cloudflare, sites, mangafire, anilist]
 created: "2026-12-18T04:20:08"
-updated: "2026-12-28T17:41:39"
+updated: "2026-12-29T00:27:09"
 ---
 
 <!-- compiled_truth -->
@@ -13,7 +13,7 @@ The public website (`site/public/`) has two faces: a nuvio.tv-style home page at
 
 ## Public home page (`/`)
 
-The public home page follows https://nuvio.tv for the phone app, desktop app and website: fixed pill header (SEKAI logo, Home / Web app / Download / GitHub, GitHub icon, Log in or Open app, mobile menu), centred hero ("Anime, manga and more, on every screen.") with a desktop browser mockup and overlapping phone mockup, six-platform strip, "Pick your screen." tabs (Phone → Android APK on GitHub Releases; Desktop → latest `desktop-v*` release; Web → `/home` and `/settings`), "What it is like to use." feature rows (profile picker mock, shelf crop, browser window), catalogues and services, "Made in the open." with live GitHub release rows (latest four plus the newest desktop release), closing download band and a "What SEKAI is not." legal footer. `site/public/landing.css` keeps the nuvio.tv-style dark tokens under `.landing`; `body.is-landing` hides the app rail and removes the main margin. `site/public/js/landing.js` handles the tabs, mobile menu, release fetch and `#get` deep link. Screenshots are in `site/public/assets/screens/` (`web-home.jpg`, `web-mobile.jpg`, `web-shelf.jpg`).
+The public home page follows https://nuvio.tv for the phone app, desktop app and website: fixed pill header (SEKAI logo, Home / Web app / Download / GitHub, GitHub icon, Log in or Open app, mobile menu), centred hero ("Anime, manga and more, on every screen.") with a desktop browser mockup and overlapping phone mockup, six-platform strip, "Pick your screen." tabs (Phone → Android APK on GitHub Releases; Desktop → latest `desktop-v*` release; Web → `/home` and `/settings`), "What it is like to use." feature rows (profile picker mock, shelf crop, browser window), catalogues and services, "Made in the open." with live GitHub release rows (latest four plus the newest desktop release), closing download band and a "What SEKAI is not." legal footer. `site/public/landing.css` keeps the nuvio.tv-style dark tokens under `.landing`; `body.is-landing` hides the app rail and removes the main margin. `site/public/js/landing.js` handles the tabs, mobile menu, release fetch and `#get` deep link. Screenshots are in `site/public/assets/screens/` (`web-home.jpg`, `web-mobile.jpg`, `web-shelf.jpg`, `web-reader.jpg`). Since 2026-12-29 the landing page has a Manga feature band (reader screenshot), refreshed Catalogue and Web tab copy (install and offline, iPhone Share → Add to Home Screen) and an **Install web app** button that appears when the browser fires `beforeinstallprompt`.
 
 The desktop-look web app moved from `/` to `/home`; the sidebar logo and Home link point there, while `/` is the landing page. Search, Library, Settings and title routes are unchanged. The landing page is always dark, independent of the app theme.
 
@@ -47,11 +47,23 @@ MangaFire's image CDN (mfcdn) answers only requests with `Referer: https://manga
 - **Shelf drag**: shelf rows (Home, Search, Library) and episode rows (`.ep-row`) drag sideways with the mouse (`pointerdown/move/up` in `initShelfRows`, `app.js`). Past 6 px it captures the pointer, sets `scrollLeft` and swallows the click so the dragged card does not open; touch keeps native scrolling. `.shelf-row` gets `scroll-padding: 0 var(--pad)` so rows start at scrollLeft 0.
 - **Shelf arrows**: on desktop (hover + ≥761px) each side with more cards shows a `.shelf-arrow` (`can-prev` / `can-next`, set on scroll and by a MutationObserver on `#view`); clicking scrolls ~80% of the row width with a small `setInterval` ease (rAF is paused in headless Edge, and smooth `scrollBy` was ignored right after a mouse drag).
 - **Chapter finder**: manga/ext title pages show `#ch-find` when there are more than 12 chapters: filters by number or name (exact number, then prefix, then other matches), shows matches out of the 120 cap up to 300, re-renders `#chapters-slot` and keeps input focus.
-- **Start reading**: a title page with chapters but no last-read chapter shows a primary **Start reading · Ch. <oldest>` button (`chapters[chapters.length - 1]`) opening our reader; **Continue** replaces it once a chapter was opened. The external source link becomes the ghost button whenever a reading button is shown.
+- **Start reading**: a title page with chapters but no last-read chapter shows a primary **Start reading · Ch. <oldest>` button (since 2026-12-29 `readingOrder()[0]`, the lowest chapter number) opening our reader; **Continue** replaces it once a chapter was opened. The external source link becomes the ghost button whenever a reading button is shown.
 
 Verified 2026-12-28 in headless Edge CDP on preview, production and a local Node stand-in, 27/27 checks each: library shelves overflow and drag (scrollLeft 0→290, no navigation, no stuck class), next arrow scrolls 290→1160, Overgeared MangaFire title 693 chapters with the embed note, finder 120→1 for "353" with exact chapter first, Start reading opens the embedded chapter and the title then shows Continue, embedded MangaFire reader loaded 6/6 page images in the frame, Other sources listed MangaDex · Overgeared, reader closes, zero console errors. A MangaPill Berserk check on preview: 120 chapters, finder shown, Start reading opened 24 page images in our own reader (no embed), zero console errors.
 
 Manga pages do load on the website from enabled Keiyoushi web sources; the embedded MangaFire reader's Other sources panel lists matches for the title on those sources. See [[website-manga-sources]].
+
+## Reader, offline app and library (2026-12-29)
+
+- **Reading order**: `readingOrder()` sorts chapters by chapter number (blank numbers last, ties keep chapter-list order). **Start reading** opens `order[0]`. `chapterNeighbors(ch)` gives previous/next as the closest chapter with a lower/higher number, so a chapter number listed twice (two scanlations) is skipped by Next/Previous; blank-numbered chapters step by list order.
+- **Own reader** (`startOwnReader` in `manga.js`): the bar has **previous chapter** and **next chapter** buttons; `goChapter` closes the modal and opens the target. The layout row switches **Strip** (default, `.reader-pages` with one `.rd-page` wrapper per page and aspect-ratio placeholders until loaded), **Single** and **Double** (`.reader-paged`, `.rd-spread`, `.rd-turn.left/.right` buttons); a direction button (`readerDir`: `rtl` default or `ltr`) and **Wide** (Strip) sit beside it. Arrow keys flip pages in Single/Double (Left arrow = forward in right-to-left); Strip scrolls with arrow keys, Space and Page Up/Down. An end card offers **Next chapter** and **Back to chapters**; a page that fails shows Retry. Layout prefs are saved in settings (`readerMode`, `readerDir`, `readerWide`).
+- **Last page**: page position is saved locally per chapter in `sekai:web:reader:v1` (`store.getReaderPos/setReaderPos`). Reopening jumps back to that page using the aspect-ratio placeholders and an anchor that keeps the target page at the top while earlier pages load (stops on user input or after 8 s), with a "Resumed at page N" toast.
+- **Read marks**: `sekai:web:manga-read:v1` maps title id → read chapter ids (`store.readChapters/markChapterRead/markChaptersRead/clearReadMarks`), local only. Chapter rows get `is-read`, a check icon and "Read"; the last-read chapter shows "Last read". `earlierUnreadChapters()` lists chapters before the last-read chapter by chapter number (a read chapter covers duplicate listings of the same number), so the title shows **Mark N earlier chapters read** (`[data-mark-earlier]`); Settings has **Clear manga read marks**.
+- **Embedded MangaFire reader**: the bar now has working previous/next chapter buttons (`goChapter`); the tools row stays hidden there.
+- **Library New shelves**: `refreshNew` stores `{kind, text, latest}`; Library adds **New chapters** (manga, chapter lists fetched from the extension source with `mangaChapterList(entry)`) and **New episodes** (anime) shelves from saved titles, and saved cards show the new-chapter note.
+- **PWA / offline**: `manifest.webmanifest` (start_url `/home`, standalone), icons `icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png` and `sw.js` (cache `sekai-shell-v1`, network-first with cache fallback, precaches the page files, runtime-caches navigations such as `/home`, never caches `/api`). Registered in `app.js` `boot()`. `landing.js` captures `beforeinstallprompt` at module scope and shows **Install web app** (`[data-install-app]`) in the Web tab once the browser offers it.
+
+Verified 2026-12-29 in headless Edge CDP on a local stand-in, preview and production, 50/50 checks each: landing band, copy and install button (prompt fired, hidden=false), manifest and icon links, service worker active with the shell cache filled, Berserk Start reading (Ch. 1, 37 pages), strip tools and page counter, scroll saves the page, Continue, reopen jumps back with the resume toast, Single/Double/direction toggles, arrow keys, End key end card, end card Next chapter, Wide toggle, layout prefs persist, Escape closes, two chapters marked read locally, **Mark 61 earlier chapters read** (3→64 stored, toast, button gone, Ch. 49 read and Ch. 51 not, persists after reload), Library **New chapters** shelf with Berserk ("8 new chapters") and saved card note, Settings clear read marks, MangaFire title note and embedded reader with Next changing the frame (Ch. 0 → Ch. 1), offline `/home` renders from the cached shell, online again, zero console or page errors (expected `/api/manga/page` 502 ignored). On preview and production `/`, `/home`, `/manifest.webmanifest`, `/sw.js`, the three icons, `web-reader.jpg` and `web-home.jpg` answer 200. Deploys: preview 2026-12-29T00:24:16Z, production 2026-12-29T00:25:00Z, both `published: true`.
 
 ## Other limits
 
@@ -174,3 +186,27 @@ Manga pages do load on the website from enabled Keiyoushi web sources; the embed
   summary: "MangaFire chapters now open in an embedded MangaFire reader (sandboxed mangafire.to iframe) inside our reader window on the Worker; shelf and episode rows drag sideways with the mouse plus hover arrows on desktop; manga title pages get a chapter finder and a Start reading button. Preview and production deployed and verified 27/27 in headless Edge."
   source: "site/public/js/manga.js, app.js, ui.js, style.css, site/README.md; sites deploy 2026-12-28"
   affects: [website-on-cloudflare-worker, website-manga-sources]
+
+- time: 2026-12-29T00:27:08
+  kind: decision
+  summary: Rewrote compiled_truth to the new best understanding
+  source: "site/public/js/manga.js, store.js, library.js, settings.js, app.js, landing.js, sw.js, manifest.webmanifest; preview+production verification 2026-12-29"
+  affects: [website-on-cloudflare-worker]
+
+- time: 2026-12-29T00:27:08
+  kind: decision
+  summary: "Website reader gets previous/next chapter, Strip/Single/Double layouts, direction, wide mode, arrow keys, end card and local last-page resume; title pages get reading-order chapters, read marks and Mark earlier chapters read; Library gets New chapters/New episodes shelves; Settings gets Clear manga read marks."
+  source: "site/public/js/manga.js, store.js, library.js, settings.js; site/public/style.css"
+  affects: [website-on-cloudflare-worker, website-manga-sources]
+
+- time: 2026-12-29T00:27:08
+  kind: decision
+  summary: "Website is an installable offline PWA: manifest.webmanifest, icons, sw.js (sekai-shell-v1, network-first fallback); landing page refreshed with Manga band, web-reader.jpg screenshot, new home/mobile/shelf shots and Install web app button."
+  source: "site/public/sw.js, manifest.webmanifest, icons/, js/landing.js, js/app.js, assets/screens/"
+  affects: [website-on-cloudflare-worker]
+
+- time: 2026-12-29T00:27:09
+  kind: evidence
+  summary: "Preview and production deployed 2026-12-29 (published:true) and passed 50/50 headless Edge checks each: reader layouts/keys/resume, Mark 61 earlier chapters read (3->64 stored), New chapters shelf, clear read marks, MangaFire embed Next (Ch.0->Ch.1), SW shell cache and offline /home; manifest, sw.js, icons and screenshots answer 200."
+  source: "sites deploy preview b3f6d1a8-4c2e-4f7b-9a51-2e8c7d0f6a93 / production 7d2a9e4b-6f13-4c8a-b5d0-3a91e6c2f847; headless Edge 2026-12-29"
+  affects: [website-on-cloudflare-worker]
