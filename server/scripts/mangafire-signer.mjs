@@ -55,6 +55,9 @@ const TIMEOUT_MS = 15_000;
 export const TARGETS = [
   'site/public/js/mangafire-polyfill.js',
   'shell-mobile/overrides/androidApp/src/main/assets/mangafire-polyfill.js',
+  // The desktop app's server signs its own MangaFire calls (server/src/manga.mjs)
+  // with this copy; it travels inside the app's bundled server.
+  'server/vendor/mangafire-polyfill.js',
 ];
 
 const HEADER = `// mangafire-polyfill.js — vendored from mangafire.to (site build mf24).

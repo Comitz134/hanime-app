@@ -15,7 +15,10 @@ never to the site.
   Compose, native mpv player) rewired to this catalogue. This is the one that
   looks and behaves like a finished streaming app; see
   [`shell/README.md`](shell/README.md) for how to build it and for the GPL-3.0
-  obligations that come with that upstream.
+  obligations that come with that upstream. Its **Manga** tab reads MangaFire
+  through `server/src/manga.mjs` (`/api/manga/*`): browse, search, chapters and
+  a page reader, with a shelf, reading positions and read marks kept on the
+  server.
 - **`shell-mobile/`** — the phone app: a fork of **NuvioMobile** (Kotlin +
   Compose, native player) carrying this catalogue in-process. Published as
   `app.hanime.shell`, signed with the shell's key. See

@@ -44,6 +44,7 @@ import { handleFmovies, resolveFilm } from './fmovies.mjs';
 import { decodePlaylist, unsealSegment } from './flixcloud.mjs';
 import { resolveEmbed } from './providers.mjs';
 import { handleAddon } from './addon.mjs';
+import { handleManga } from './manga.mjs';
 import { handleDesktopLanding, handleMalApi, handleMalDesktopCallback, handleMalToken, stashDesktopCode } from './mal.mjs';
 import {
   searchPlaylists as searchPublicPlaylists,
@@ -841,6 +842,12 @@ async function handleRequest(req, res) {
 
     // Manga reader pages, proxied with the Referer their CDN demands.
     if (pathname === '/api/manga/page') return await handleMangaPage(url, res);
+
+    // Manga for the desktop app: mangafire.to through the vendored signer, plus
+    // the local shelf, positions and read marks (src/manga.mjs).
+    if (pathname.startsWith('/api/manga/')) {
+      if (await handleManga(url, req, res, { base: baseUrl(req) })) return;
+    }
 
     // MyAnimeList: the PKCE exchange and the API pipe. MAL answers no
     // browser origin, so every tracking call crosses the server here.

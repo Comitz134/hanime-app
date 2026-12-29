@@ -2,8 +2,8 @@
 
 This directory holds the desktop app: **NuvioDesktop's own UI and player
 (Kotlin + Compose Multiplatform), rewired to serve this project's library.**
-The window is Nuvio's — hero carousel, icon rail, Home/Search/Library tabs,
-detail pages, stream picker, and the native mpv video surface. What it *shows*
+The window is Nuvio's — hero carousel, icon rail, Home/Search/Library/Manga
+tabs, detail pages, stream picker, and the native mpv video surface. What it *shows*
 is `server/`'s catalogue, because the six files in `overrides/` repoint the app
 at `http://127.0.0.1:8787` instead of Nuvio's Supabase account backend.
 
@@ -71,7 +71,7 @@ week's code. One command closes that gap:
 
 ```bash
 ./shell/install-desktop.sh          # apply overrides → createDistributable → mirror into the install
-./shell/install-desktop.sh --stop   # the same, stopping a running window first (its jars are locked)
+./shell/install-desktop.sh --stop   # the same, stopping a running window and its Node server first (its jars are locked, and a stale server on 8787 would be reused)
 ./shell/install-desktop.sh --no-build   # install the last build as it stands
 ```
 
@@ -316,6 +316,8 @@ JAVA_TOOL_OPTIONS="-Dnuvio.desktop.smokePlayerUrl=http://127.0.0.1:8787/play/ani
 | `features/mal/`, `features/tracking/` | MyAnimeList as a tracking provider: the login the window hands to the system browser, the relay the server runs for it, the list projection into Library, the writes that keep episode counts in step and finish a title on its last episode (including the rows written before that rule existed, which a read settles), a library add written as Plan to watch, and the activity panel that shows what became of them |
 | `features/nsfw/` *(new)*, `features/addons/AddonModels.kt`, `features/settings/HomescreenSettingsPage.kt` | the "Hide 18+ content" switch, the preference behind it, and the one seam (`enabledAddons()`) every catalogue reader goes through |
 | `features/library/LibraryRepository.kt` | the same file as upstream plus two lines: a title *entering* the app's library is announced (`TrackingProviderRegistry.notifyLibraryItemAdded`) so the tracking accounts can record the plan |
+| `AppScreenTab.kt` *(new)*, `MainTabsDestination.kt`, `AppShellComponents.kt`, `MainAppContent.kt` | the fork's own **Manga** tab: a fifth item in the floating bar and an entry in the hover sidebar, between Library and Settings, with its own stack underneath (browse → title → reader) |
+| `features/manga/` *(new: `MangaApi.kt`, `MangaScreen.kt`, `MangaIcon.kt`)* | the Manga tab: trending and search, a title's chapters, and a vertical page reader. It speaks only to `server/src/manga.mjs` on loopback (`/api/manga/trending`, `search`, `title`, `chapters`, `pages`, `library`, `pos`, `read`, `size`); page images come through the server's `/api/manga/page` proxy, so MangaFire's signer and the CDN referer stay in Node. The shelf, reading positions and read marks live in `server/data/manga.json`. Pages go to the proxy at port 8787, the port `HanimeServer.kt` starts |
 | `composeResources/`, `desktopMain/resources/icons/` | the `SEKAI` icons and the sidebar wordmark |
 | `gradle.properties` | heap lowered to build on a 16 GB machine |
 

@@ -10,7 +10,7 @@
 #
 #   ./shell/install-desktop.sh              apply overrides, build, install
 #   ./shell/install-desktop.sh --no-build   install the last build as it stands
-#   ./shell/install-desktop.sh --stop       stop a running SEKAI first
+#   ./shell/install-desktop.sh --stop       stop a running SEKAI (and its server) first
 #   SEKAI_INSTALL_DIR=… ./shell/install-desktop.sh
 #
 # Where it installs: `%LOCALAPPDATA%\Programs\SEKAI` on Windows (the path the
@@ -120,8 +120,11 @@ if [ "$on_windows" = 1 ]; then
   # MSYS2_ARG_CONV_EXCL again: Git Bash rewrites `/FI` into `C:/Program Files/Git/FI`,
   # tasklist then fails on stderr (which the grep below would have swallowed) and
   # every window would look closed while it held its jars open.
-  if MSYS2_ARG_CONV_EXCL='*' tasklist /FI "IMAGENAME eq $app_name.exe" 2>/dev/null \
-    | grep -qi "$app_name.exe"; then
+  # Capture first, then grep: under `pipefail`, `tasklist | grep -q` fails when
+  # grep exits on the first match and tasklist takes SIGPIPE — a running window
+  # then looked closed, and the mirror ran against locked jars.
+  listed="$(MSYS2_ARG_CONV_EXCL='*' tasklist /FI "IMAGENAME eq $app_name.exe" 2>/dev/null || true)"
+  if printf '%s\n' "$listed" | grep -qi "$app_name.exe"; then
     running=1
   fi
 elif pgrep -x "$app_name" >/dev/null 2>&1; then
@@ -133,8 +136,15 @@ if [ "$running" = 1 ]; then
     echo "install-desktop.sh: stopping the running $app_name"
     if [ "$on_windows" = 1 ]; then
       MSYS2_ARG_CONV_EXCL='*' taskkill /IM "$app_name.exe" /F >/dev/null 2>&1 || true
+      # taskkill /F runs no shutdown hook, so the Node server the window started
+      # is still alive on 8787 with the old code in memory — and the next launch
+      # leaves any server that already answers alone, so it would reuse that
+      # stale server. End the one running the app's own materialised copy (never
+      # another checkout's dev server).
+      powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { \$_.CommandLine -like '*\\SEKAI\\server\\src\\server.mjs*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" >/dev/null 2>&1 || true
     else
       pkill -x "$app_name" || true
+      pkill -f "SEKAI/server/src/server.mjs" >/dev/null 2>&1 || true
     fi
     sleep 1
   else

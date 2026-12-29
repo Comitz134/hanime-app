@@ -149,6 +149,7 @@ token/expires/asn query that vixsrc now requires. `FmoviesTest` and
 | `keystore/` | gitignored release signing key and `keystore.properties` (moved from the retired `android/` tree) |
 | `accounts/` | Supabase account probe, SQL and the shared row payload module (`account-model.js`) |
 | `server/src/fmovies.mjs` | the films & series area: TMDB for catalog, details and episodes, the seven cinehd doors for playback — see the note below |
+| `server/src/manga.mjs` | the desktop window's manga routes: `/api/manga/{trending,search,title,chapters,pages,filters,library,pos,read,size}` over MangaFire v2 with the vendored signer (self-repairs in-process when the key rotates), plus the local shelf, positions and read marks in `server/data/manga.json`; page images stay on `server.mjs`'s `/api/manga/page` proxy |
 | `server/scripts/publish-desktop.mjs` | builds, zips and publishes a desktop release (the window's update source) |
 | `server/scripts/publish-apk.mjs`, `publish-github.mjs` | the same for the phone app |
 | `server/scripts/mangafire-signer.mjs` | checks the vendored MangaFire signer and, when mangafire.to rotates its build key, re-vendors both copies (`--check` only tests, `--repair` forces) |

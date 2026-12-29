@@ -585,7 +585,9 @@ val syncHanimeServer: TaskProvider<Sync> = run {
 
     tasks.register<Sync>("syncHanimeServer") {
         from(serverSourceDir) {
-            include("src/**", "public/**", "vendor/**", "package.json")
+            // scripts/mangafire-signer.mjs supplies the signer loader and the
+            // self-repair the desktop manga routes run in-process (src/manga.mjs).
+            include("src/**", "scripts/mangafire-signer.mjs", "public/**", "vendor/**", "package.json")
             exclude("data/**", ".session.json", "**/node_modules/**")
         }
         into(bundleRoot.map { it.dir("hanime-server") })
