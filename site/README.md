@@ -25,7 +25,7 @@ other path is rewritten to `/index.html` for the SPA router.
 | --- | --- |
 | `worker.js` | zero-dependency API routes (Web-standard fetch): `/api/anime/*` (LunarX episodes/player), `/api/fmovies/*` (TMDB + cinehd doors), `/api/manga/page` (MangaFire image proxy), `/api/manga/proxy` (browser manga extension fetch proxy), `/api/manga/file` (repository index/bundle fetch), `/api/manga/img` (source image proxy with Referer), `/api/mal/token` and `/api/mal/v2/*`; stubs for routes the site does not have; the adapter supplies a 404 stub for `env.ASSETS` |
 | `api/[...path].js` | Vercel Node Function for `/api/*`: converts Node `(req, res)` to `Request`/`Response` and calls `worker.js`; `env` comes from `process.env` (for example `TMDB_API_KEY`, `MAL_CLIENT_SECRET`) |
-| `vercel.json` | Vercel config: static output from `public`, the function in `api/`, SPA rewrite to `/index.html`, function `maxDuration` 60 s |
+| `vercel.json` | Vercel config: static output from `public`, the function in `api/`, rewrite `/api/:path*` to the function (a plain Node `[...path].js` file matches one segment only), SPA rewrite to `/index.html`, function `maxDuration` 60 s |
 | `package.json` | `"type": "module"` so Node and Vercel load `worker.js` and the function as ES modules; no dependencies |
 | `public/index.html` | site shell: icon rail, `#side-account` profile chip, `#view`, modal and toast roots, theme boot script, manifest and icon links; adds `is-landing` on `/` before first paint |
 | `public/sw.js` | service worker: keeps the page files in the `sekai-shell-v1` cache and answers from it when the network is slow or gone (API calls are never cached) |
