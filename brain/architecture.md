@@ -2,7 +2,7 @@
 slug: architecture
 title: System architecture
 role: system architecture
-updated: "2026-12-29T02:53:48"
+updated: "2026-12-29T17:46:26"
 ---
 
 # System architecture
@@ -13,7 +13,8 @@ Two layers: a local proxy that owns everything upstream, and clients that never
 speak to it. The apps are forks of finished Nuvio apps carried as `overrides/`
 slices (see [[fork-carried-as-overrides]]): `shell/` (NuvioDesktop) and
 `shell-mobile/` (NuvioMobile, with `SekaiServer` serving the catalogue on
-loopback in-process). The public website (`site/`) runs on Vercel (static
+loopback in-process). The desktop window has a Manga tab that reads MangaFire
+through `server/src/manga.mjs` on loopback ([[desktop-manga-tab]]). The public website (`site/`) runs on Vercel (static
 `site/public/` plus the Node Function `api/[...path].js` over `worker.js`) and is
 the only web client. The old `android/` WebView app, the Flutter
 `mobile/` app, the `server/public/` web bundle and the desktop `server/client/`
@@ -94,6 +95,11 @@ graph TD
   the Function's `/api/manga/*` routes (see [[website-manga-sources]]), and
   mfcdn reader images cannot be proxied from a Cloudflare Worker or Vercel
   Function (see [[website-on-vercel]]). The Function does not probe film doors.
+- **Manga on the desktop stays behind the server.** The Manga tab speaks only
+  to `server/src/manga.mjs` (`/api/manga/*`): the vendored signer signs the
+  MangaFire calls, repairs itself in-process when the key rotates, page images
+  go through `/api/manga/page`, and the shelf, positions and read marks live in
+  `server/data/manga.json` ([[desktop-manga-tab]]).
 - **CI is on GitHub Actions.** `.github/workflows/ci.yml` runs server tests,
   the worker/adapter syntax check, phone JVM tests and a debug APK build
   ([[old-clients-retired-ci-on-github]]).
