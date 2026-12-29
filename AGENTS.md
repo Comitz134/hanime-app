@@ -105,7 +105,7 @@ f-movies.org. `server/src/fmovies.mjs` reads TMDB's public API (the key comes
 from `TMDB_API_KEY`, else the one cinehd.vc's own bundle ships) and offers
 cinehd's seven doors — Orion, Max, Vidpro, V2, Premium, 4K, Vidfast — knocking
 on each on the website so a dead one is a disabled button rather than a black
-frame (the Cloudflare Worker does not probe; it returns every door as `ok:true`).
+frame (the website API does not probe; it returns every door as `ok:true`).
 
 **Which door the in-app player uses.** The app's own player cannot frame an
 embed — it needs a playlist URL — so that walk has its own order: **Vidpro**
@@ -143,7 +143,7 @@ token/expires/asn query that vixsrc now requires. `FmoviesTest` and
 | path | what it is |
 | --- | --- |
 | `server/` | the Node catalogue server and API (no bundled web client) |
-| `site/` | the public website: Cloudflare Worker backend + Sites manifest for the web client (see `site/README.md`) |
+| `site/` | the public website on Vercel: `public/` static web client + `api/[...path].js` Function adapter to `worker.js` (see `site/README.md`) |
 | `shell/` | the desktop app: `overrides/` is this fork's slice of NuvioDesktop, `sync.sh` fetches upstream and applies it, `install-desktop.sh` installs the result |
 | `shell-mobile/` | the phone app: `overrides/` is this fork's slice of NuvioMobile (GPL-3.0, see its `NOTICE.md`), `sync.sh` fetches upstream and applies it, `install-mobile.sh` builds and installs on a phone |
 | `keystore/` | gitignored release signing key and `keystore.properties` (moved from the retired `android/` tree) |
@@ -152,7 +152,7 @@ token/expires/asn query that vixsrc now requires. `FmoviesTest` and
 | `server/scripts/publish-desktop.mjs` | builds, zips and publishes a desktop release (the window's update source) |
 | `server/scripts/publish-apk.mjs`, `publish-github.mjs` | the same for the phone app |
 | `server/scripts/mangafire-signer.mjs` | checks the vendored MangaFire signer and, when mangafire.to rotates its build key, re-vendors both copies (`--check` only tests, `--repair` forces) |
-| `.github/workflows/ci.yml` | GitHub Actions: server self-test + site worker syntax check, and phone JVM tests + debug APK build |
+| `.github/workflows/ci.yml` | GitHub Actions: server self-test + site worker/adapter syntax check, and phone JVM tests + debug APK build |
 | `tools/update-fixture.mjs` | a loopback stand-in for the release API and its downloads, for exercising the updater without publishing |
 | `tools/click-at.ps1` | clicks at a point measured from a window's own corner — how the update banner's button is pressed on a build that has no harness for it |
 

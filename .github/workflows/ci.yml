@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   server:
-    name: Server tests + website worker check
+    name: Server tests + website function check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,8 +30,11 @@ jobs:
         working-directory: server
         run: npm run selftest
 
-      - name: Check website worker syntax
-        run: node --check site/worker.js
+      - name: Check website worker and Vercel adapter syntax
+        run: |
+          node --check site/worker.js
+          node --check "site/api/[...path].js"
+          node -e "JSON.parse(require('fs').readFileSync('site/vercel.json', 'utf8'))"
 
   phone:
     name: Phone JVM tests + debug APK

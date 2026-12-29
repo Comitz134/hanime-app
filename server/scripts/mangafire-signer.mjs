@@ -45,7 +45,7 @@ export const API_PATH = '/api/v2';
 // can read it from a network Cloudflare challenges (a GitHub runner), while
 // the live API stays out of reach there.
 export const MANIFEST_URL = 'https://s.mfcdn.nl/build/mf24/manifest.json';
-export const SITE_ORIGIN = process.env.SEKAI_SITE_ORIGIN || 'https://sekai-v0ij29.freebuff.site';
+export const SITE_ORIGIN = process.env.SEKAI_SITE_ORIGIN || 'https://sekai-web.vercel.app';
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';

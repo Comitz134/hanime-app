@@ -7,8 +7,8 @@ never to the site.
   authentication dance and serves a clean REST API plus an HLS relay.
   Fully working and verified against the live site. It also speaks the Stremio
   addon protocol (`server/src/addon.mjs`), which is what the desktop shell eats.
-- **`site/`** — the public website: the web client on Cloudflare Workers
-  (Freebuff Sites), with a Worker that answers the API routes it uses. See
+- **`site/`** — the public website on Vercel: static files plus a Function
+  (`api/[...path].js` → `worker.js`) that answers the API routes it uses. See
   [`site/README.md`](site/README.md).
 - **`desktop/`** — a Kotlin + Compose desktop window written for this project.
 - **`shell/`** — the full desktop app: a fork of **NuvioDesktop** (Kotlin +

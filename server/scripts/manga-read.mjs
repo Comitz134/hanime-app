@@ -20,7 +20,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SITE_JS = path.resolve(HERE, '..', '..', 'site', 'public', 'js');
 
 /** The live website whose Worker routes the source code calls (SEKAI_SITE_ORIGIN overrides). */
-export const SITE_ORIGIN = process.env.SEKAI_SITE_ORIGIN || 'https://sekai-v0ij29.freebuff.site';
+export const SITE_ORIGIN = process.env.SEKAI_SITE_ORIGIN || 'https://sekai-web.vercel.app';
 
 /**
  * Import site/public/js/manga-sources.js in Node. Returns `{ mod, close }`;

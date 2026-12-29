@@ -338,7 +338,7 @@ export function renderLanding(root, ctx) {
             <div class="nv-window">
               <div class="nv-window-bar">
                 <span class="nv-window-dot"></span><span class="nv-window-dot"></span><span class="nv-window-dot"></span>
-                <span class="nv-window-url">sekai-v0ij29.freebuff.site/home</span>
+                <span class="nv-window-url">sekai-web.vercel.app/home</span>
               </div>
               <img src="/assets/screens/web-home.jpg" width="1280" height="800" alt="The SEKAI home screen in a browser window" loading="lazy">
             </div>
@@ -360,7 +360,7 @@ export function renderLanding(root, ctx) {
             <div class="nv-window">
               <div class="nv-window-bar">
                 <span class="nv-window-dot"></span><span class="nv-window-dot"></span><span class="nv-window-dot"></span>
-                <span class="nv-window-url">sekai-v0ij29.freebuff.site/manga</span>
+                <span class="nv-window-url">sekai-web.vercel.app/manga</span>
               </div>
               <img src="/assets/screens/web-reader.jpg" width="1280" height="800" alt="The SEKAI manga reader in a browser window, showing a page with chapter controls" loading="lazy">
             </div>

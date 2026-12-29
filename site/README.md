@@ -9,19 +9,24 @@ poster shelves, desktop title pages, stream picker, theme cards). It is its own
 small front end in `site/public/`, separate from the desktop app and the phone
 app.
 
-Hosted with Freebuff Sites. There is no Node server behind it: Sites serves the
-static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
+Hosted on Vercel (project `sekai-web`, root directory `site`, linked to
+`Comitz134/hanime-app`). Vercel serves the files in `site/public/` as static
+files and runs `site/api/[...path].js` as a Node Function for `/api/*`; the
+function converts Node requests to the Web-standard `Request`/`Response`
+interface and hands them to `site/worker.js`, which holds the routes. Every
+other path is rewritten to `/index.html` for the SPA router.
 
-- Preview: https://sekai-v0ij29-preview.freebuff.site
-- Production (live): https://sekai-v0ij29.freebuff.site
-- Site id: `a7c41f6e-2b8d-4e9a-9c53-6d1f0b2e7a44` (`site.json`)
+- Production (live): https://sekai-web.vercel.app
+- Project id: `prj_exKPD4c8II0yqFArfHtdXFDyHSqI` (Vercel team `rafaelestevesnunes-4707`)
 
 ## Files
 
 | file | what it is |
 | --- | --- |
-| `worker.js` | zero-dependency Worker: `/api/anime/*` (LunarX episodes/player), `/api/fmovies/*` (TMDB + cinehd doors), `/api/manga/page` (MangaFire image proxy), `/api/manga/proxy` (browser manga extension fetch proxy), `/api/manga/file` (repository index/bundle fetch), `/api/manga/img` (source image proxy with Referer), `/api/mal/token` and `/api/mal/v2/*`; stubs for routes the site does not have; everything else goes to `env.ASSETS` |
-| `manifest.json` | Sites deploy manifest: `worker.js` as an ES module, assets from `public`, SPA fallback |
+| `worker.js` | zero-dependency API routes (Web-standard fetch): `/api/anime/*` (LunarX episodes/player), `/api/fmovies/*` (TMDB + cinehd doors), `/api/manga/page` (MangaFire image proxy), `/api/manga/proxy` (browser manga extension fetch proxy), `/api/manga/file` (repository index/bundle fetch), `/api/manga/img` (source image proxy with Referer), `/api/mal/token` and `/api/mal/v2/*`; stubs for routes the site does not have; the adapter supplies a 404 stub for `env.ASSETS` |
+| `api/[...path].js` | Vercel Node Function for `/api/*`: converts Node `(req, res)` to `Request`/`Response` and calls `worker.js`; `env` comes from `process.env` (for example `TMDB_API_KEY`, `MAL_CLIENT_SECRET`) |
+| `vercel.json` | Vercel config: static output from `public`, the function in `api/`, SPA rewrite to `/index.html`, function `maxDuration` 60 s |
+| `package.json` | `"type": "module"` so Node and Vercel load `worker.js` and the function as ES modules; no dependencies |
 | `public/index.html` | site shell: icon rail, `#side-account` profile chip, `#view`, modal and toast roots, theme boot script, manifest and icon links; adds `is-landing` on `/` before first paint |
 | `public/sw.js` | service worker: keeps the page files in the `sekai-shell-v1` cache and answers from it when the network is slow or gone (API calls are never cached) |
 | `public/manifest.webmanifest`, `public/icons/` | web app manifest and icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`) so the site can be installed on a phone or desktop |
@@ -35,7 +40,7 @@ static files in `site/public/` and runs `worker.js` as a Cloudflare Worker.
 | `public/js/account.js` | SEKAI account session (Supabase auth, same project and publishable key as the apps), profiles, plain error text |
 | `public/js/account-model.js` | pure translation between site records and the account's rows (library, watch progress, history) and the merge rules |
 | `public/js/account-sync.js` | pull/merge/push on sign-in, profile switch and every change; manga shelf in the profile settings blob |
-| `public/js/api.js` | AniList queries (browser), Worker calls for LunarX/fmovies, re-exports MangaFire v2 |
+| `public/js/api.js` | AniList queries (browser), site API calls for LunarX/fmovies, re-exports MangaFire v2 |
 | `public/js/ui.js`, `player.js` | cards, shelves (with drag/arrow controls), skeletons, toasts, modals, stream picker, full-screen embed player, reader |
 | `public/js/home.js`, `search.js`, `library.js`, `settings.js`, `anime.js`, `movies.js`, `manga.js` | page views |
 | `public/js/manga-api.js`, `mangafire-polyfill.js`, `mangafire-signer-update.js` | MangaFire v2 client with the vendored signer; the browser keeps that signer current by itself: it reads the build manifest on `s.mfcdn.nl`, builds the live chunks into a new signer when the chunk changed or a call fails with a refusal a newer signer can mend, checks it against the API and keeps it in localStorage (`sekai.mf.signer.v1`). `server/scripts/mangafire-signer.mjs` is the repo-side twin for the bundled copies |
@@ -112,9 +117,9 @@ the site uses the same SEKAI account as the desktop app and the phone app:
 ## What works on the website
 
 - Home shelves, search and title pages for anime (AniList), movies and TV
-  (TMDB through the Worker) and manga (MangaFire v2 signed in the browser plus
+  (TMDB through the site API) and manga (MangaFire v2 signed in the browser plus
   the enabled Keiyoushi web sources).
-- Anime playback: episode list from the Worker, stream picker, embed player,
+- Anime playback: episode list from the site API, stream picker, embed player,
   Continue Watching / resume, watched marks (local).
 - Movies and TV: details, seasons and episodes, stream picker showing the
   seven cinehd doors (Orion, Max, Vidpro, V2, Premium, 4K, Vidfast); films play
@@ -123,7 +128,7 @@ the site uses the same SEKAI account as the desktop app and the phone app:
   chapter, Continue Reading (with `?read=<chapterId>` auto-opening the reader),
   History. Manga pages load from enabled Keiyoushi (web port) sources: a
   chapter opens in the reader, fetches each page with the source's own headers
-  through the Worker, and shows the image. MangaFire chapters open in MangaFire's
+  through the site API, and shows the image. MangaFire chapters open in MangaFire's
   own reader embedded in the reader window (see below), with an **Other
   sources** panel that lists matches on the enabled sources. MangaDex and
   MangaPill start on. A title page has a chapter finder (number or name) for
@@ -197,7 +202,7 @@ the site uses the same SEKAI account as the desktop app and the phone app:
   answers 403 to Worker requests (for example Cloudflare-protected scan sites,
   and MangaDex cover images behind its edge challenge). Search or pages for that
   source then show a note; other enabled sources still work.
-- **MyAnimeList link/sync**: no MAL UI on the site; the Worker's `/api/mal/*`
+- **MyAnimeList link/sync**: no MAL UI on the site; the site API's `/api/mal/*`
   routes remain as API parity.
 - **Films in-app resolver** (the server's Chrome/CDP walk) is not on the
   website; films play in the embed doors instead.
@@ -210,15 +215,15 @@ The seeded repository is the **Keiyoushi web port (Tsuyoushi)**: its
 to browser JavaScript bundles. `manga-sources.js` fetches the bundle
 (`/api/manga/file`), evaluates `__tsuyoushi.create(host, meta)` in the browser
 with cheerio as `host.load`, and gives the extension a `host.fetch` that posts
-`{url, method, headers, body}` to `/api/manga/proxy`. The Worker makes the
+`{url, method, headers, body}` to `/api/manga/proxy`. The site API makes the
 upstream request (so no CORS is needed) and returns status, final URL, headers,
 Set-Cookie values and a base64 body; the browser keeps cookies per source.
 Reader pages call the extension's `getImage` (headers, tokens and any image
 composition included) and display the returned bytes as object URLs. Covers go
 through `/api/manga/img?u=…&ref=…`, which sets the source site's Referer.
 
-The Worker routes are same-origin for `/api/manga/proxy`, accept only
-http/https URLs outside private hosts, strip hop-by-hop/Cloudflare headers, and
+The API routes are same-origin for `/api/manga/proxy`, accept only
+http/https URLs outside private hosts, strip hop-by-hop and CDN headers, and
 cap request/response bodies (16 MB proxy, 24 MB files). `/api/manga/file` and
 `/api/manga/img` are GET-only. The official Keiyoushi repository URL is
 rejected on purpose when added as a browser repository, with a hint to use the
@@ -231,24 +236,24 @@ reader, save button, Continue Reading and History work with the source-aware
 (`kei:en.mangapill:en`) start enabled so a first visit can read pages right
 away; MangaPill was verified end to end in headless Edge on the preview deploy
 (Berserk title, 24-page chapter, page images loaded as object URLs at
-1200×1694). MangaDex pages were verified through the deployed Worker (20-page
+1200×1694). MangaDex pages were verified through the deployed site (20-page
 chapter, 1 MB JPEG first page); its cover images sit behind MangaDex's edge
 challenge, so cards fall back to the title placeholder.
 
 ## Deploy
 
-No build step: edit `site/public/` directly, then deploy through the Sites
-tools from the workspace root (`environment` `preview` or `production`,
-`manifestPath` `hanime-app/site/manifest.json`, siteId from `site.json`, a fresh
-UUID `requestId` for each deploy). Publishing to production needs the user's OK.
+No build step: edit `site/public/` or `site/worker.js` directly, commit and
+push to `main`; Vercel builds the `site` root directory of the GitHub repo and
+publishes the deployment to `https://sekai-web.vercel.app`. A deployment with
+changes on another branch or commit can also be made through the Vercel tools
+(`gitSource` `github` repo id `1407758289`, ref `main`).
 
-Production was published on 2026-12-19 for the user (`/` landing and `/home`
-web app). Headless Edge checks passed 33/33 against both preview and
-production: landing render, title, hidden sidebar, hero images, six platform
-items, tabs, APK/release links, `/home` navigation, active Home nav, `/#get`
-scroll, mobile menu open/Escape, mobile tab switch, no horizontal overflow and
-zero page or console errors. `/`, `/home`, `/landing.css`, `/js/landing.js`,
-the three screenshots and `/api/health` all answer 200.
+Environment variables (Vercel project settings, optional): `TMDB_API_KEY`
+(falls back to the public key in `worker.js`), `MAL_CLIENT_SECRET` (only needed
+for a confidential MyAnimeList app).
+
+Host moved from Freebuff Sites to Vercel on 2026-12-29. The old Sites
+deployment (`a7c41f6e-2b8d-4e9a-9c53-6d1f0b2e7a44`) is unpublished.
 
 The old web client and the retired phone clients are gone; `site/` is the only
 browser client in this repository.
