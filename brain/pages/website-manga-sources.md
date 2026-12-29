@@ -3,9 +3,9 @@ id: website-manga-sources
 title: The website reads manga pages from Keiyoushi web sources
 category: decision
 status: active
-tags: [manga, sources, website, keiyoushi, cloudflare]
+tags: [manga, sources, website, keiyoushi, vercel]
 created: "2026-12-20T03:11:07"
-updated: "2026-12-29T00:27:09"
+updated: "2026-12-29T02:53:48"
 ---
 
 <!-- compiled_truth -->
@@ -13,7 +13,7 @@ The website reads manga pages from enabled Keiyoushi sources that run in the bro
 
 ## How a source runs
 
-`site/public/js/manga-sources.js` loads the index and bundles through `/api/manga/file?u=` (so upstream needs no CORS), evaluates each bundle in the page, and supplies the host contract: cheerio `load` from the vendored browser bundle `site/public/js/cheerio.js` (cheerio 1.0.0, MIT), a Chrome user agent, per-source prefs in localStorage, canvas `image.size/compose` for descrambling, and `fetch` that posts `{url, method, headers, body}` to `/api/manga/proxy`. The Worker validates the URL (http/https, non-private host), strips hop-by-hop and Cloudflare headers, follows redirects, caps bodies at 16 MB, collects `Set-Cookie`, and returns status, final URL, headers and a base64 body. The browser host keeps a cookie jar per source. Covers use `/api/manga/img?u=...&ref=...` with the source site's Referer; MangaDex cover images sit behind MangaDex's edge challenge, so those cards fall back to the title placeholder.
+`site/public/js/manga-sources.js` loads the index and bundles through `/api/manga/file?u=` (so upstream needs no CORS), evaluates each bundle in the page, and supplies the host contract: cheerio `load` from the vendored browser bundle `site/public/js/cheerio.js` (cheerio 1.0.0, MIT), a Chrome user agent, per-source prefs in localStorage, canvas `image.size/compose` for descrambling, and `fetch` that posts `{url, method, headers, body}` to `/api/manga/proxy`. The site API validates the URL (http/https, non-private host), strips hop-by-hop and CDN headers, follows redirects, caps bodies at 16 MB, collects `Set-Cookie`, and returns status, final URL, headers and a base64 body. The browser host keeps a cookie jar per source. Covers use `/api/manga/img?u=...&ref=...` with the source site's Referer; MangaDex cover images sit behind MangaDex's edge challenge, so those cards fall back to the title placeholder.
 
 ## Reading, search and ids
 
@@ -21,14 +21,14 @@ Source-aware titles use ids `ext.<base64url(sourceId)>.<base64url(mangaUrl)>` (M
 
 ## MangaFire fallback
 
-MangaFire's own pages still cannot be fetched by a Worker (mfcdn rejects `Cf-Worker`; see [[website-on-cloudflare-worker]]). Since 2026-12-28 the MangaFire chapter opens in MangaFire's own reader embedded in our reader window (a sandboxed iframe to mangafire.to) instead of a blocked card; a local server that proxies the pages still gets the direct page list after the `/api/manga/page` probe. An **Other sources** button in the embedded strip lazily runs `findMangaOnSources(title)` and lists matching titles on the enabled web sources (for example MangaDex · Overgeared, MangaPill · Berserk), which open our own reader where pages load.
+MangaFire's own pages still cannot be fetched by the site API: mfcdn rejects Cloudflare Worker requests (`Cf-Worker`) and Vercel Function requests (both 403; see [[website-on-vercel]]). Since 2026-12-28 the MangaFire chapter opens in MangaFire's own reader embedded in our reader window (a sandboxed iframe to mangafire.to) instead of a blocked card; a local server that proxies the pages still gets the direct page list after the `/api/manga/page` probe. An **Other sources** button in the embedded strip lazily runs `findMangaOnSources(title)` and lists matching titles on the enabled web sources (for example MangaDex · Overgeared, MangaPill · Berserk), which open our own reader where pages load.
 
-Verified 2026-12-29 on preview and production (headless Edge CDP, 50/50 checks, including the own reader layout/resume/read-marks flows on MangaPill Berserk and the embedded MangaFire reader Next button; see [[website-on-cloudflare-worker]]).
+Verified 2026-12-29 on the old Freebuff Sites preview and production (headless Edge CDP, 50/50 checks, including the own reader layout/resume/read-marks flows on MangaPill Berserk and the embedded MangaFire reader Next button; see [[website-on-vercel]]). On Vercel (2026-12-29) the server canary against `https://sekai-web.vercel.app` passed MangaDex (20 pages, 1 MB JPEG), MangaPill Berserk (24 pages, 260 KB JPEG) and Asura Scans (Overgeared 354 chapters, 24 pages WebP); mfcdn page images still answer 403, so the embedded MangaFire reader is unchanged.
 
 ## Verified
 
 - Local Node harness running `site/worker.js` and the real browser module: MangaDex and MangaPill popular/search/title/chapters and page images fetched with JPEG magic; proxy guards returned 405 (GET), 403 (other Origin) and 400 (private host).
-- Preview deploy tested with Node against the live Worker: MangaPill Berserk 405 chapters, 24 pages, first page 260 KB image/jpeg; MangaDex 4 chapters, 20 pages, first page 1,004,073 bytes image/jpeg.
+- Preview deploy tested with Node against the live site: MangaPill Berserk 405 chapters, 24 pages, first page 260 KB image/jpeg; MangaDex 4 chapters, 20 pages, first page 1,004,073 bytes image/jpeg.
 - Headless Edge CDP on preview, zero page errors: Settings card showed Keiyoushi (web port) 644 extensions, picker filter and toggle worked, Search "berserk" drew shelves Anime, Movies & Series, Manga, MangaDex · English, MangaPill · English; MangaPill Berserk title (120 shown chapter rows, MangaPill badge), first chapter opened 24 reader images with 7 blob images loaded (first 1200x1694); MangaFire title /manga/m2vv blocked reader listed 4 fallback links including MangaPill · Berserk. MangaDex cover images failed both direct and proxied (edge challenge); page images work.
 
 - Preview + production 2026-12-28: the embedded MangaFire reader for Overgeared (chapter 353, frame loaded page images, Other sources listed MangaDex · Overgeared); MangaPill Berserk ext title still loaded 120 chapters and 24 reader page images after the chapter-list refactor, zero console errors. The bundled MangaFire signer was re-vendored (build 3b7db448b2b1df77bf1492bb46242001, chunk polyfill-my6myr64BCzC0KQi.js) for the site and the phone asset.
@@ -89,3 +89,9 @@ Verified 2026-12-29 on preview and production (headless Edge CDP, 50/50 checks, 
   summary: "Own reader orders chapters by chapter number (readingOrder), Start reading opens the lowest number, Next/Previous skip duplicate chapter numbers; newest chapters and library new-chapter checks use mangaChapterList (parseExtMangaId/sourceById) instead of the MangaFire API for ext ids."
   source: "site/public/js/manga.js, library.js; 2026-12-29"
   affects: [website-manga-sources, website-on-cloudflare-worker]
+
+- time: 2026-12-29T02:53:47
+  kind: decision
+  summary: "Website now runs on Vercel: worker.js runs as a Node Function; mfcdn refuses Vercel Function requests too (403), MangaDex/MangaPill/Asura pages come through the proxy; canary 2026-12-29"
+  source: "site/README.md, website-on-vercel, canary 2026-12-29"
+  affects: [website-manga-sources]

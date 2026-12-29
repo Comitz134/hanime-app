@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [manga, mangafire, api, 404, signer]
 created: "2026-12-18T02:22:10"
-updated: "2026-12-22T04:27:11"
+updated: "2026-12-29T02:53:48"
 ---
 
 <!-- compiled_truth -->
@@ -26,7 +26,7 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
 
 - Phone (`shell-mobile/overrides`): `Manga.java` API base `/api/v2`; `Transport.get` returns `Manga.Reply` (bytes + content-type/x-enc/x-build; `Reply.text` for JVM tests); `get()` signs via `MangaSigner.sign(path, paramsJson)` -> signed URL (falls back to Java `encode` when unsigned; 403/401 unsigned retry kept), then `read()` decrypts octet-stream answers through `MangaSigner.decode(bytes, headersJson, url)` -> JSON text. Routes/shapes: trending `/titles/top?page=1&limit=N` -> `shape(data)`; search `/titles` -> `{items,page,hasNext: meta.has_more}`; detail `/titles/<hid>` -> `shapeTitle` (description from `synopsis_html`, rating `rated_avg`/`rating.average`, malId `mal_id`, latestChapter `latest_chapter`, genres+themes+demographics names); chapters walk `data` while `meta.has_more` (language=en fallback without language) -> `{id, number, name, at: yyyy-MM-dd from epoch, created: epoch seconds}`; pages `/chapters/<id>` -> `data.pages.items[]` -> loopback proxies; filters unchanged `body.data`.
 - Signer page `mf-signer.html` imports the vendored polyfill as a module; exposes `__mfSign(path, paramsJson)` (returns id; result JSON `{url,why,debug}` in `__mfResultFor(id)`) and `__mfDecode(base64, headersJson, url)` (returns id; decrypted JSON text in `__mfDecodedFor(id)`); `window.__mfReady=true` when the module loaded. The page and polyfill are served out of the APK assets on the mangafire.to origin by `MangaSigner.java`; the 2.0.12 debug build carries the new polyfill.
-- Website (`site/public/js/manga-api.js`): imports `site/public/js/mangafire-polyfill.js`, signs with `mfSigner.a(config, getUri)` (`baseURL:'/api/v2'`), rewrites the signed URL to `https://mangafire.to`, fetches ArrayBuffer, adds `x-enc:1` for octet-stream and decodes with `mfSigner.r`. The website reads the MangaFire catalog directly from the browser; only reader pages go through the Worker's `/api/manga/page`, which Cloudflare's `Cf-Worker` header makes 403 (unchanged; the site shows the `Read this chapter on mangafire.to` fallback). Covers/search/title/chapters work.
+- Website (`site/public/js/manga-api.js`): imports `site/public/js/mangafire-polyfill.js`, signs with `mfSigner.a(config, getUri)` (`baseURL:'/api/v2'`), rewrites the signed URL to `https://mangafire.to`, fetches ArrayBuffer, adds `x-enc:1` for octet-stream and decodes with `mfSigner.r`. The website reads the MangaFire catalog directly from the browser; only reader pages go through the site API's `/api/manga/page`, which mfcdn answers 403 to (Cloudflare Worker `Cf-Worker` and Vercel Functions; the site opens the chapter in the embedded MangaFire reader instead). Covers/search/title/chapters work.
 - Old web client (`server/client/src/manga-api.js`): same vendored polyfill, mapped to the old contracts; built to `server/public/index.html` and `android/app/src/main/assets/index.html`. `manga.js` compares chapter ids as strings.
 - Tests: `MangaRouteTest` answers `Manga.Reply.text` and asserts v2 URLs/shapes; `MangaRetryTest` unchanged; `web-client.test.mjs` asserts `https://mangafire.to/api/v2`, `signRequest`, `x-enc` and `String(c.id)===String(chapter)`.
 
@@ -170,4 +170,10 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
   kind: decision
   summary: "The signer now repairs itself: daily mangafire-repair workflow runs --repair --browser under xvfb (openBrowserPage, in-page fetch with credentials same-origin) and opens a PR from mangafire-signer-repair-<build> when the vendored files change; GitHub Actions PR creation was enabled on the repo"
   source: "commit 44f8b31, run 50971821148"
+  affects: [mangafire-api-v2-encrypted]
+
+- time: 2026-12-29T02:53:48
+  kind: decision
+  summary: "Website reader pages now go through the Vercel Function's /api/manga/page, which mfcdn also answers 403 to; the embedded MangaFire reader stays"
+  source: "website-on-vercel, curl /api/manga/page 2026-12-29"
   affects: [mangafire-api-v2-encrypted]

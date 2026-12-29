@@ -2,7 +2,7 @@
 slug: stack
 title: Tech stack
 role: tech-stack choices
-updated: "2026-12-20T03:12:04"
+updated: "2026-12-29T02:53:49"
 ---
 
 # Tech stack
@@ -17,13 +17,13 @@ updated: "2026-12-20T03:12:04"
 | Media delivery | hand the client the upstream URL / relay it | loopback HLS relay with the door's referer attached | upstream URLs are referer-bound and expire; the relay is the only stable URL a native player can hold |
 | Desktop app | keep `desktop/` / fork a finished client | fork NuvioDesktop as `shell/` (Kotlin + Compose, native mpv) | the purpose-built window was a viewer; the fork is a finished streaming app |
 | Phone app | fork NuvioMobile as `shell-mobile/` | Kotlin + Compose, published as `app.hanime.shell` signed with the old shell's key; old `android/` and `mobile/` apps were removed | keeps the package id, so an installed 1.0.x shell updates in place instead of being reinstalled |
-| Web client | old `server/public/` bundle / website only | `site/` on a Cloudflare Worker is the only web client; old bundle removed | one web front end to keep working; server/ stays API-only |
+| Web client | old `server/public/` bundle / website only | `site/` on Vercel (static `public/` + Node Function over `worker.js`) is the only web client; old bundle removed | one web front end to keep working; server/ stays API-only |
 | Films catalogue | f-movies.org scrape / TMDB | TMDB for catalog, details and episodes; cinehd's seven doors (Orion, Max, Vidpro, V2, Premium, 4K, Vidfast) on Node, desktop, website and phone (`shell-mobile/.../Fmovies.java`); stream lists are lazy `/play/films/…` links | TMDB is a documented API; the doors are the only place the playlists exist (see [[film-doors-seven-lazy-playback]]) |
 | Manga progress | boundary from one saved position / stored set of chapter numbers | the stored set, with the boundary only as the fallback for a title with no record | a boundary claims every chapter below the last one, including the ones a jumping reader never opened (see [[manga-read-record]]) |
-| Manga | mangafire.to + Keiyoushi web sources | phone/desktop scrape mangafire.to through `server/src` and the app's own routes; the website uses MangaFire's browser API plus enabled Keiyoushi web sources (Tsuyoushi bundles in the browser, Worker proxy; see [[website-manga-sources]]); the signer chunk is vendored and checked/repaired by `server/scripts/mangafire-signer.mjs` | the site is the catalogue; the reader keeps its position and its read record locally |
+| Manga | mangafire.to + Keiyoushi web sources | phone/desktop scrape mangafire.to through `server/src` and the app's own routes; the website uses MangaFire's browser API plus enabled Keiyoushi web sources (Tsuyoushi bundles in the browser, site API proxy; see [[website-manga-sources]]); the signer chunk is vendored and checked/repaired by `server/scripts/mangafire-signer.mjs` | the site is the catalogue; the reader keeps its position and its read record locally |
 | Anime tracking | MyAnimeList / AniList | both, each behind its own page | readers arrive with one or the other already populated |
 | Distribution | installer / self-update | GitHub releases: phone on `v<version>`, desktop as prereleases tagged `desktop-v<version>` | the two clients version independently and share one repository |
-| CI | local checks only / GitHub Actions | GitHub Actions workflow runs server tests + Worker syntax check and phone JVM tests + debug APK build on push/PR/manual | automatic tests and builds on GitHub (see [[old-clients-retired-ci-on-github]]) |
+| CI | local checks only / GitHub Actions | GitHub Actions workflow runs server tests + worker/adapter syntax check and phone JVM tests + debug APK build on push/PR/manual | automatic tests and builds on GitHub (see [[old-clients-retired-ci-on-github]]) |
 | Font/UI glass, icons | - | upstream Nuvio conventions, kept in `overrides/` | diverging from upstream would make `sync.sh` a merge every time |
 
 ## Open items

@@ -2,10 +2,10 @@
 id: website-on-cloudflare-worker
 title: The public website is the web client on a Cloudflare Worker
 category: decision
-status: active
+status: archived
 tags: [website, cloudflare, sites, mangafire, anilist]
 created: "2026-12-18T04:20:08"
-updated: "2026-12-29T00:27:09"
+updated: "2026-12-29T02:53:30"
 ---
 
 <!-- compiled_truth -->
@@ -209,4 +209,10 @@ Verified 2026-12-29 in headless Edge CDP on a local stand-in, preview and produc
   kind: evidence
   summary: "Preview and production deployed 2026-12-29 (published:true) and passed 50/50 headless Edge checks each: reader layouts/keys/resume, Mark 61 earlier chapters read (3->64 stored), New chapters shelf, clear read marks, MangaFire embed Next (Ch.0->Ch.1), SW shell cache and offline /home; manifest, sw.js, icons and screenshots answer 200."
   source: "sites deploy preview b3f6d1a8-4c2e-4f7b-9a51-2e8c7d0f6a93 / production 7d2a9e4b-6f13-4c8a-b5d0-3a91e6c2f847; headless Edge 2026-12-29"
+  affects: [website-on-cloudflare-worker]
+
+- time: 2026-12-29T02:53:30
+  kind: reversal
+  summary: "Website host moved from Cloudflare Workers on Freebuff Sites to Vercel on 2026-12-29; see website-on-vercel."
+  source: brain archive-page
   affects: [website-on-cloudflare-worker]

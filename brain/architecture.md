@@ -2,7 +2,7 @@
 slug: architecture
 title: System architecture
 role: system architecture
-updated: "2026-12-20T03:12:04"
+updated: "2026-12-29T02:53:48"
 ---
 
 # System architecture
@@ -13,14 +13,15 @@ Two layers: a local proxy that owns everything upstream, and clients that never
 speak to it. The apps are forks of finished Nuvio apps carried as `overrides/`
 slices (see [[fork-carried-as-overrides]]): `shell/` (NuvioDesktop) and
 `shell-mobile/` (NuvioMobile, with `SekaiServer` serving the catalogue on
-loopback in-process). The public website (`site/`) runs on a Cloudflare Worker
-and is the only web client. The old `android/` WebView app, the Flutter
+loopback in-process). The public website (`site/`) runs on Vercel (static
+`site/public/` plus the Node Function `api/[...path].js` over `worker.js`) and is
+the only web client. The old `android/` WebView app, the Flutter
 `mobile/` app, the `server/public/` web bundle and the desktop `server/client/`
 bundle were retired and removed on 2026-12-20
 ([[old-clients-retired-ci-on-github]]). Signed in, the website uses the shared
 SEKAI account (Supabase) for profiles, library, watching, history and the manga
 shelf ([[website-account-profiles-sync]]). See
-[[website-on-cloudflare-worker]] for what the website can and cannot do.
+[[website-on-vercel]] for what the website can and cannot do.
 
 ## Module graph
 
@@ -44,9 +45,9 @@ graph TD
     Store[session.mjs / token.mjs / cache]
     AddonM[addon.mjs Stremio]
   end
-  subgraph Site[site/ public website]
-    Assets[site/public desktop-look front end via env.ASSETS]
-    Worker[worker.js Cloudflare Worker]
+  subgraph Site[site/ public website on Vercel]
+    Assets[site/public desktop-look front end]
+    Worker[api/[...path].js → worker.js Vercel Function]
   end
   Upstream[(upstream site, cinehd doors, mangafire, TMDB, MAL, AniList)]
   Shell --> Api
@@ -86,12 +87,13 @@ graph TD
   what makes an installed 1.0.x app update into the new one, and it is why the
   release key (`keystore/release.jks`, gitignored) is an operational asset, not
   a detail.
-- **The website has no Node.** `site/worker.js` answers only the routes the
-  website calls; AniList and the MangaFire v2 catalog are called by the browser
-  itself, Keiyoushi web manga sources run in the browser and reach manga sites
-  through the Worker's `/api/manga/*` routes (see [[website-manga-sources]]),
-  and mfcdn reader images cannot be proxied from a Worker (see
-  [[website-on-cloudflare-worker]]). The Worker does not probe film doors.
+- **The website has no Node server.** `site/worker.js` holds the routes the
+  website calls and runs as one Vercel Node Function (`site/api/[...path].js`);
+  AniList and the MangaFire v2 catalog are called by the browser itself,
+  Keiyoushi web manga sources run in the browser and reach manga sites through
+  the Function's `/api/manga/*` routes (see [[website-manga-sources]]), and
+  mfcdn reader images cannot be proxied from a Cloudflare Worker or Vercel
+  Function (see [[website-on-vercel]]). The Function does not probe film doors.
 - **CI is on GitHub Actions.** `.github/workflows/ci.yml` runs server tests,
-  the Worker syntax check, phone JVM tests and a debug APK build
+  the worker/adapter syntax check, phone JVM tests and a debug APK build
   ([[old-clients-retired-ci-on-github]]).
