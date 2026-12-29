@@ -1,10 +1,10 @@
 // api.js — every catalogue and playback call the website makes.
 //
-// Anime comes straight from AniList in the browser (a Cloudflare Worker cannot
-// call AniList: its shared addresses are blocked), episodes and embed players
-// cross the Worker's /api/anime routes, films cross /api/fmovies, and manga
-// uses MangaFire's own signed browser API (manga-api.js + the vendored signer)
-// and the Keiyoushi web sources in manga-sources.js (pages via the Worker).
+// Anime comes straight from AniList in the browser (AniList blocked the old
+// Worker host's addresses), episodes and embed players cross the site API's
+// /api/anime routes, films cross /api/fmovies, and manga uses MangaFire's own
+// signed browser API (manga-api.js + the vendored signer) and the Keiyoushi
+// web sources in manga-sources.js (pages via the site API).
 
 import {
   mangaTrending, mangaSearch, mangaDetail, mangaChapters, mangaPages,

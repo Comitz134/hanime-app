@@ -1,10 +1,10 @@
-// worker.js — the public website's backend.
+// worker.js — the public website's backend routes.
 //
 // The website (site/public/) is this project's app in a browser: anime, manga,
-// movies & series, the device library and the account. It normally talks to the
-// Node server on the same origin, and the Node server cannot be deployed to
-// Sites (no Node, no containers, no browsers). This file answers, on a
-// Cloudflare Worker, the routes that site calls and nothing else:
+// movies & series, the device library and the account. This file answers the
+// routes that site calls and nothing else; site/api/[...path].js runs it as a
+// Vercel Node Function (it was first written for a Cloudflare Worker, so a few
+// notes below name that host):
 //
 //   /api/anime/*        LunarX episode lists and embed players (the catalog
 //                       itself is read straight from AniList by the page:
@@ -447,7 +447,7 @@ const ENDPOINTS_TTL_MS = 6 * 3600_000;
 const ENDPOINTS_RETRY_MS = 10 * 60_000;
 
 // Cinehd's doors, in its own order (the bundled defaults). The player is the
-// visitor's browser, so these are never probed here: a Cloudflare Worker is
+// visitor's browser, so these are never probed here: server-side fetches are
 // refused by several door hosts (403/523/530) even when the same URL loads in
 // the reader's iframe.
 const DEFAULT_ENDPOINTS = {
@@ -758,13 +758,13 @@ async function handleFmovies(url, pathname) {
 // ------------------------------------------------------------------ manga images
 
 // Reader pages. Their CDN answers only with `Referer: https://mangafire.to/`,
-// which a browser cannot put on an <img>. A local Node server passes that
-// header and gets the JPEG; a Cloudflare Worker cannot: Cloudflare adds
-// `Cf-Worker` to every subrequest, and mfcdn's firewall answers 403 to any
-// request that carries it (measured 2026-12-18 — the header cannot be removed or
-// changed from the Worker side). The route stays for a CDN change and for
-// parity with the local server; when it fails, the web client offers a button
-// that opens the same chapter on mangafire.to instead of broken pages.
+// which a browser cannot put on an <img>. The route passes that header, but
+// the CDN refuses Function requests: Cloudflare Workers answer 403 because
+// Cloudflare adds `Cf-Worker` (measured 2026-12-18), and Vercel Functions
+// answer 403 too (measured 2026-12-29; a local Node request gets the JPEG).
+// The route stays for a CDN change and for parity with the local server; when
+// it fails, the web client opens the chapter in MangaFire's own reader instead
+// of broken pages.
 const MANGA_IMAGE_HOST = /^(?:[\w-]+\.)*mfcdn\d*\.(?:nl|xyz|com)$|^(?:[\w-]+\.)*mangafire\.to$/;
 
 async function handleMangaPage(url) {

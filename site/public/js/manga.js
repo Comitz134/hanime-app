@@ -3,13 +3,13 @@
 // Two kinds of titles open here:
 //   - MangaFire titles (ids without a prefix): catalogue, synopsis and chapter
 //     list come from MangaFire's browser API. Their image CDN refuses hotlinks
-//     without a mangafire.to Referer and refuses Cloudflare Worker requests
-//     (Cf-Worker), so on the public Worker a chapter opens in MangaFire's own
-//     reader inside the reader window (an iframe), with links to the same
-//     title on the other enabled manga sources. A local Node server still
-//     shows the pages directly.
+//     without a mangafire.to Referer and refuses server requests from
+//     Cloudflare Workers and Vercel Functions, so on the public site a chapter
+//     opens in MangaFire's own reader inside the reader window (an iframe),
+//     with links to the same title on the other enabled manga sources. A local
+//     Node server still shows the pages directly.
 //   - Keiyoushi (web port) titles (ids encoded by manga-sources.js): the
-//     extension bundle runs in this browser, its requests cross the Worker,
+//     extension bundle runs in this browser, its requests cross the site API,
 //     and reader pages are fetched with the source's own headers.
 
 import * as api from './api.js';
@@ -23,9 +23,9 @@ import {
 } from './manga-sources.js';
 
 // Whether this deployment's /api/manga/page can serve MangaFire pages: the
-// local Node server can, the public Cloudflare Worker cannot (mfcdn 403s
-// Worker subrequests). Probed once per page load; false opens the embedded
-// MangaFire reader instead.
+// local Node server can, the public site cannot (mfcdn 403s Function
+// subrequests). Probed once per page load; false opens the embedded MangaFire
+// reader instead.
 let mfPageProxy = null;
 
 function cap(value) {
@@ -826,8 +826,8 @@ export async function renderManga(root, { hid, params, ctx }) {
           showEmbedded('No pages were listed for this chapter, so it opens in MangaFire’s own reader below.');
           return;
         }
-        // Ask the site's own image proxy once per page load. The Worker
-        // answers 502 (mfcdn refuses Worker requests); the local Node server
+        // Ask the site's own image proxy once per page load. The public API
+        // answers 502 (mfcdn refuses Function requests); the local Node server
         // answers the image.
         if (mfPageProxy !== true) {
           let ok = false;

@@ -180,28 +180,30 @@ the site uses the same SEKAI account as the desktop app and the phone app:
 
 ## What the website cannot do
 
-- **Mangafire pages fetched by the Worker.** Their image CDN answers only
+- **Mangafire pages fetched by the site API.** Their image CDN answers only
   requests with `Referer: https://mangafire.to/`, which a browser cannot put on
-  an `<img>`. A local Node/Java server sets it and works. A Cloudflare Worker
-  cannot: Cloudflare adds `Cf-Worker` to every subrequest, and the CDN answers
-  403 to any request that carries it (measured 2026-12-18; the header cannot be
-  removed from a Worker). **The way around:** when `/api/manga/page` does not
-  serve the first page (the Worker answers 502), the reader opens the same
-  chapter in MangaFire's own reader inside our reader window: a sandboxed
-  `<iframe>` to `https://mangafire.to/title/<hid>/chapter/<id>`, which loads its
-  pages with its own Referer. The bar keeps our title, chapter, close button
-  and an **Other sources** button that lists the title on the enabled Keiyoushi
-  web sources where pages can load in our own reader. A local server that
-  proxies the pages still gets the direct page list. MangaFire covers, search,
-  filters, title pages and chapter lists still work.
+  an `<img>`. The API sets that header, but mfcdn still answers 403 to Vercel
+  Function requests (measured 2026-12-29: the same URL answers 200 with the
+  Referer from a local Node one-liner and 403 from `https://sekai-web.vercel.app/api/manga/page`).
+  **The way around:** when `/api/manga/page` does not serve the first page
+  (the API answers 502), the reader opens the same chapter in MangaFire's own
+  reader inside our reader window: a sandboxed `<iframe>` to
+  `https://mangafire.to/title/<hid>/chapter/<id>`, which loads its pages with
+  its own Referer. The bar keeps our title, chapter, close button and an
+  **Other sources** button that lists the title on the enabled Keiyoushi web
+  sources where pages can load in our own reader. A local server that proxies
+  the pages still gets the direct page list. MangaFire covers, search, filters,
+  title pages and chapter lists still work.
 - **Keiyoushi's own Android repository.** Its `index.pb`/`index.min.json` lists
   APK/JAR extensions that need Android's source-api; a website cannot run them.
   The site seeds the Tsuyoushi web port of Keiyoushi instead (Apache-2.0 bundles,
   fetched from `kirielios.github.io` and run in the visitor's browser).
-- **Some sources block Cloudflare.** An enabled extension may reach a site that
-  answers 403 to Worker requests (for example Cloudflare-protected scan sites,
-  and MangaDex cover images behind its edge challenge). Search or pages for that
-  source then show a note; other enabled sources still work.
+- **Some sources block datacenter addresses.** An enabled extension may reach
+  a site that answers 403 to Function requests (for example Cloudflare-protected
+  scan sites, and MangaDex cover images behind its edge challenge). Search or
+  pages for that source then show a note; other enabled sources still work.
+  MangaDex, MangaPill and Asura Scans pages were read through the Vercel
+  Function on 2026-12-29 (the server canary against `https://sekai-web.vercel.app`).
 - **MyAnimeList link/sync**: no MAL UI on the site; the site API's `/api/mal/*`
   routes remain as API parity.
 - **Films in-app resolver** (the server's Chrome/CDP walk) is not on the
@@ -252,8 +254,29 @@ Environment variables (Vercel project settings, optional): `TMDB_API_KEY`
 (falls back to the public key in `worker.js`), `MAL_CLIENT_SECRET` (only needed
 for a confidential MyAnimeList app).
 
-Host moved from Freebuff Sites to Vercel on 2026-12-29. The old Sites
-deployment (`a7c41f6e-2b8d-4e9a-9c53-6d1f0b2e7a44`) is unpublished.
+Host moved from Freebuff Sites to Vercel on 2026-12-29 (`dpl_AZpaej654CR1hDYgJNdXZC9NtVSu`,
+commit `ee1a7f1`, aliased to `https://sekai-web.vercel.app`). Git pushes to `main`
+deploy the `site` directory automatically. The old Sites deployment
+(`a7c41f6e-2b8d-4e9a-9c53-6d1f0b2e7a44`) is unpublished.
+
+Checks on 2026-12-29 against production:
+
+- Headless Edge (8/8): landing renders with `sekai-web.vercel.app` mockup URLs
+  and no horizontal overflow, `/home` renders shelves, `/manga/ro8ro` lists 120
+  chapters, a chapter opens in the embedded MangaFire reader (the page proxy
+  probe answers 502 from Vercel), `/search` renders, no page exceptions or
+  console errors.
+- `server/scripts/canary.mjs` with `SEKAI_SITE_ORIGIN=https://sekai-web.vercel.app`:
+  endpoints, lunarx, embeds, flixcloud, vixsrc, mangadex (20 pages, 1 MB JPEG),
+  mangapill (Berserk, 24 pages, 260 KB JPEG), asura-title (Overgeared, 354
+  chapters) and asura-read (24 pages, WebP) pass. The mangafire signer check
+  fails with upstream `key_retired` (the vendored signer is old; the browser's
+  own signer update handles it), not from the host.
+- `curl`: `/`, `/home`, `/manga/ro8ro`, `/sw.js`, `/manifest.webmanifest`, icons,
+  screenshots, fonts and `/api/health` answer 200; nested API routes work
+  through the `/api/:path*` rewrite; `/api/fmovies/search`, `/api/anime/1/episodes`,
+  `/api/manga/file` and `/api/manga/proxy` (GET 405, other origin 403, private
+  host 400, public host 200) match the old behavior.
 
 The old web client and the retired phone clients are gone; `site/` is the only
 browser client in this repository.
