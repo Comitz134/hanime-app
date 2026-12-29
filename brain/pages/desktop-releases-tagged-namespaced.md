@@ -6,7 +6,9 @@ status: active
 tags: [release, desktop, github]
 created: "2026-10-21T02:06:28"
 updated: "2026-10-21T02:06:46"
+updated: "2026-12-29T22:08:24"
 ---
+
 
 <!-- compiled_truth -->
 Desktop builds ship as GitHub prereleases tagged desktop-v<version>, so the phone's manifest URL keeps resolving to phone releases.
@@ -49,3 +51,9 @@ updater), so the namespace costs nothing on the client side.
   summary: index summary now reads as a sentence
   source: reworded the opening so the index summary reads as a sentence
   affects: [desktop-releases-tagged-namespaced]
+
+- time: 2026-12-29T22:08:24
+  kind: note
+  summary: "Desktop 1.0.13 (code 14) published as prerelease desktop-v1.0.13 from the Manga tab commit 562f2e2 (tag on 5e40a64); zip 230653420 bytes sha256 e265fdd9; /releases/latest still the phone release v2.0.22; installed app re-mirrored to 1.0.13"
+  source: "publish-desktop.mjs, GitHub release check, install-desktop.sh --stop --no-build"
+  affects: [desktop-releases-tagged-namespaced, desktop-manga-tab]
