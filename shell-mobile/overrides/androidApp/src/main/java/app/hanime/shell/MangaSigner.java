@@ -108,9 +108,14 @@ final class MangaSigner {
             "^import\\s*\\{([^}]*)\\}\\s*from\\s*[\"']([^\"']+)[\"'];?");
     private static final Pattern TRAILING_EXPORT_RE =
             Pattern.compile("export\\s*\\{([^}]*)\\}\\s*;?\\s*$");
+    // The anti-tamper probe that checks "Assignment to constant variable":
+    //   old shape: function X(){const v=0;try{v=1}catch(e){return e}return TypeError(...)}
+    //   new shape: function X(){try{(function v(){return v=1,v})()}catch(e){return e}return TypeError(...)}
+    // Both are replaced by the same TypeError the probe returns at run time.
     private static final Pattern PROBE_RE = Pattern.compile(
-            "([A-Za-z_$][\\w$]*)\\(\\)\\{const ([A-Za-z_$][\\w$]*)=0;try\\{\\2=1\\}catch\\(([A-Za-z_$][\\w$]*)\\)"
-                    + "\\{return \\3\\}return TypeError\\(`Assignment to constant variable\\.`\\)\\}");
+            "([A-Za-z_$][\\w$]*)\\(\\)\\{(?:const ([A-Za-z_$][\\w$]*)=0;try\\{\\2=1\\}"
+                    + "|try\\{\\(function ([A-Za-z_$][\\w$]*)\\(\\)\\{return \\3=1,\\3\\}\\)\\(\\)\\})"
+                    + "catch\\(([A-Za-z_$][\\w$]*)\\)\\{return \\4\\}return TypeError\\(`Assignment to constant variable\\.`\\)\\}");
     private static final Pattern MARKER_RE = Pattern.compile("site-build:\\s*([0-9a-fA-F]+)");
 
     private final Object updateLock = new Object();
@@ -494,8 +499,9 @@ final class MangaSigner {
      * buildVendored() in server/scripts/mangafire-signer.mjs: the runtime's
      * export becomes `return { n: ... }`, the polyfill's import and trailing
      * export are rewritten inside the module scope, and the anti-tamper probe
+     * (`const e=0;try{e=1}`, or the newer `(function e(){return e=1,e})()`)
      * is replaced with the same TypeError it returns at run time (esbuild
-     * refuses to parse an assignment to a const in the same scope).
+     * refuses to parse the assignment).
      */
     static String buildVendored(String runtimeSource, String polyfillSource, String build) {
         String runtime = runtimeSource == null ? "" : runtimeSource;

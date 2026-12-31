@@ -72,6 +72,17 @@ test('parseHome reads the build hash and the signer chunk URL', () => {
   assert.throws(() => parseHome('<html>nothing</html>'), /no polyfill/);
 });
 
+test('buildVendored patches the newer function-name probe shape too', () => {
+  const newer =
+    POLYFILL_FIXTURE.replace(
+      'function Mt(){const e=0;try{e=1}catch(e){return e}return TypeError(`Assignment to constant variable.`)}',
+      'function Mt(){try{(function e(){return e=1,e})()}catch(e){return e}return TypeError(`Assignment to constant variable.`)}',
+    );
+  const built = buildVendored(RUNTIME_FIXTURE, newer);
+  assert.ok(built.text.includes('Mt(){return new TypeError(`Assignment to constant variable.`)}'));
+  assert.ok(!built.text.includes('(function e(){return e=1,e})()'));
+});
+
 test('buildVendored inlines both chunks, patches the probe and exports the signer', () => {
   const built = buildVendored(RUNTIME_FIXTURE, POLYFILL_FIXTURE);
   const text = built.text;

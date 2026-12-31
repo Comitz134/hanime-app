@@ -119,8 +119,12 @@ export function parseTrailingExport(source, what = 'chunk') {
   return list;
 }
 
+// The anti-tamper probe that checks "Assignment to constant variable":
+//   old shape: function X(){const v=0;try{v=1}catch(e){return e}return TypeError(...)}
+//   new shape: function X(){try{(function v(){return v=1,v})()}catch(e){return e}return TypeError(...)}
+// Both are replaced by the same TypeError the probe returns at run time.
 const PROBE_RE =
-  /([A-Za-z_$][\w$]*)\(\)\{const ([A-Za-z_$][\w$]*)=0;try\{\2=1\}catch\(([A-Za-z_$][\w$]*)\)\{return \3\}return TypeError\(`Assignment to constant variable\.`\)\}/g;
+  /([A-Za-z_$][\w$]*)\(\)\{(?:const ([A-Za-z_$][\w$]*)=0;try\{\2=1\}|try\{\(function ([A-Za-z_$][\w$]*)\(\)\{return \3=1,\3\}\)\(\)\})catch\(([A-Za-z_$][\w$]*)\)\{return \4\}return TypeError\(`Assignment to constant variable\.`\)\}/g;
 
 /**
  * Turn the site's two chunks into the single vendored ES module.
@@ -130,9 +134,10 @@ const PROBE_RE =
  *   module body then uses the single-letter helper as `e`;
  * - the polyfill's leading runtime import and trailing export are replaced by
  *   the same in-scope aliases and a `return { a, r, ... }` object;
- * - the anti-tamper probe (`const e=0;try{e=1}`) is replaced by the same
- *   TypeError it returns at run time, because esbuild refuses to parse an
- *   assignment to a const in the same scope. Only the probe body changes.
+ * - the anti-tamper probe (`const e=0;try{e=1}`, or the newer
+ *   `(function e(){return e=1,e})()`) is replaced by the same TypeError it
+ *   returns at run time, because esbuild refuses to parse the assignment.
+ *   Only the probe body changes.
  */
 export function buildVendored(runtimeSource, polyfillSource, build = null, chunk = null) {
   const runtime = String(runtimeSource ?? '');

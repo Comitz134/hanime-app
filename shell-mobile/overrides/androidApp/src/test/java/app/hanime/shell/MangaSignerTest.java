@@ -42,6 +42,16 @@ public class MangaSignerTest {
     }
 
     @Test
+    public void patchesTheNewerFunctionNameProbeShape() {
+        String newer = POLYFILL_FIXTURE.replace(
+                "function Mt(){const e=0;try{e=1}catch(e){return e}return TypeError(`Assignment to constant variable.`)}",
+                "function Mt(){try{(function e(){return e=1,e})()}catch(e){return e}return TypeError(`Assignment to constant variable.`)}");
+        String text = MangaSigner.buildVendored(RUNTIME_FIXTURE, newer, "abc123");
+        assertTrue(text.contains("Mt(){return new TypeError(`Assignment to constant variable.`)}"));
+        assertTrue(!text.contains("(function e(){return e=1,e})()"));
+    }
+
+    @Test
     public void refusesAChunkWhoseShapeChanged() {
         String noSigner = POLYFILL_FIXTURE.replace(
                 "export{signA as a,readR as r,marker as n};", "export{marker as n};");
