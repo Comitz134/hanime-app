@@ -5,7 +5,7 @@ category: concept
 status: active
 tags: [manga, mangafire, api, 404, signer]
 created: "2026-12-18T02:22:10"
-updated: "2026-12-31T04:15:04"
+updated: "2026-12-31T04:40:38"
 ---
 
 <!-- compiled_truth -->
@@ -184,3 +184,9 @@ Mangafire's API is at `https://mangafire.to/api/v2` and is signed and encrypted.
   summary: "Build 5daee2f1 retired the key; probe changed to the function-name shape and buildVendored now handles both shapes"
   source: "server/scripts/mangafire-signer.mjs, site/public/js/mangafire-signer-update.js, MangaSigner.java, live repair 2026-12-31"
   affects: [mangafire-api-v2-encrypted]
+
+- time: 2026-12-31T04:40:38
+  kind: evidence
+  summary: "Phone signer auto-update verified live 2026-12-31 on 52070e9f with the fixed Java twin (2.0.23 test build carrying the old retired signer): 403 key_retired, candidate built from the live chunks of build 5daee2f1, checked in the WebView, stored and reloaded, retry 200 in 7.4 s; after restart the log said signer is current. Shipped in phone 2.0.23."
+  source: "adb 52070e9f logcat ShellManga, /manga/trending.json and /manga/title.json"
+  affects: [mangafire-api-v2-encrypted, phone-release-is-two-publishes]

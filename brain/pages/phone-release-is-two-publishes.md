@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [release, phone, github]
 created: "2026-10-21T02:06:28"
-updated: "2026-12-26T21:54:42"
+updated: "2026-12-31T04:40:38"
 updated: "2026-12-19T21:01:58"
 ---
 
@@ -141,3 +141,9 @@ is why `AGENTS.md` states the rule twice.
   summary: "2.0.22 (222) published through both scripts from 65b924e; publish-apk and publish-github agreed on sha256 cd753c08, /releases/latest/download/version.json names 222 with size 128236591, release is not a prerelease, and tag v2.0.22 points at 65b924e. Carries the sharp Asura page decode (maxBitmapSize 4096x32768) and the chapter-row memo for extension page lists."
   source: "publish-apk.mjs, publish-github.mjs, GitHub API, git ls-remote"
   affects: [phone-release-is-two-publishes, manga-reader-bounded-window-and-refresh, manga-extension-repositories]
+
+- time: 2026-12-31T04:40:38
+  kind: note
+  summary: "2.0.23 (223) published through both scripts from commit c92415b; tag v2.0.23 points at c92415b, publish-apk and publish-github agreed on sha256 530802d1 size 128237683, /releases/latest/download/version.json names 223 and the release is not a prerelease. Before publish, the phone 52070e9f auto-updater test used a 2.0.23 build carrying the retired signer asset (build 3b7db448, polyfill-my6myr64BCzC0KQi.js): opening Manga got 403 key_retired, log showed 'signer candidate built from site build 5daee2f1... checking it' then 'signer updated from the live site: build 5daee2f1...', and the retry returned trending in 7.4 s. After a restart the log showed 'signer is current (site build 5daee2f1...)' and the title route returned 200. The final APK (bundled signer build 5daee2f1, release key dc185916...) was installed in place on 52070e9f and serves /manga/trending.json."
+  source: "publish-apk.mjs, publish-github.mjs, GitHub API, git ls-remote, adb 52070e9f"
+  affects: [phone-release-is-two-publishes, mangafire-api-v2-encrypted]
