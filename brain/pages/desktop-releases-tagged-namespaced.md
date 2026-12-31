@@ -6,7 +6,7 @@ status: active
 tags: [release, desktop, github]
 created: "2026-10-21T02:06:28"
 updated: "2026-10-21T02:06:46"
-updated: "2026-12-29T22:08:24"
+updated: "2026-12-31T04:50:19"
 ---
 
 
@@ -57,3 +57,9 @@ updater), so the namespace costs nothing on the client side.
   summary: "Desktop 1.0.13 (code 14) published as prerelease desktop-v1.0.13 from the Manga tab commit 562f2e2 (tag on 5e40a64); zip 230653420 bytes sha256 e265fdd9; /releases/latest still the phone release v2.0.22; installed app re-mirrored to 1.0.13"
   source: "publish-desktop.mjs, GitHub release check, install-desktop.sh --stop --no-build"
   affects: [desktop-releases-tagged-namespaced, desktop-manga-tab]
+
+- time: 2026-12-31T04:50:19
+  kind: note
+  summary: "desktop-v1.0.14 published from commit 9ead8e4 (tag points at 9ead8e4): prerelease=true, draft=false, assets SEKAI-Windows-x64-1.0.14.zip (230654820 bytes, sha256 51c1e039b63a54c6b2f31840253f538f5b45a5bef043df5bc42e370bf9ff24e4) and desktop.json (503 bytes, version 1.0.14 code 15); /releases/latest still resolves to phone v2.0.23. The zip carries the fixed signer repair script (both probe shapes) and vendored signer build 5daee2f1 (polyfill-myaxa83kCdyHb8kv.js), jar composeApp-desktop-c8a2b8b47dcff0a8f51d273ec9550.jar. install-desktop.sh --stop --no-build mirrored the build to the local install, version 1.0.14."
+  source: "publish-desktop.mjs, GitHub API, git ls-remote, install-desktop.sh, zip/jar inspection"
+  affects: [desktop-releases-tagged-namespaced, mangafire-signer-auto-repair, desktop-manga-tab]
