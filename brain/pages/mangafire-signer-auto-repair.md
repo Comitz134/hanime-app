@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [ci, mangafire, signer, github-actions]
 created: "2026-12-22T04:27:11"
-updated: "2026-12-22T04:27:11"
+updated: "2026-12-31T04:15:04"
 ---
 
 <!-- compiled_truth -->
@@ -31,3 +31,9 @@ updated: "2026-12-22T04:27:11"
   summary: Rewrote compiled_truth to the new best understanding
   source: 2026-12-22 repair workflow
   affects: [mangafire-signer-auto-repair]
+
+- time: 2026-12-31T04:15:04
+  kind: note
+  summary: "CI/in-app repair failed on build 5daee2f1 because the anti-tamper probe changed to the function-name shape; buildVendored (Node, site updater, Java) now handles both probe shapes"
+  source: live repair 2026-12-31
+  affects: [mangafire-signer-auto-repair, mangafire-api-v2-encrypted]

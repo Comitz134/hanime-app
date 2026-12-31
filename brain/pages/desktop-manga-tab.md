@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [manga, desktop, shell, server, mangafire]
 created: "2026-12-29T17:45:13"
-updated: "2026-12-29T19:56:14"
+updated: "2026-12-31T04:15:04"
 ---
 
 <!-- compiled_truth -->
@@ -51,3 +51,9 @@ Verified: `node --test test/manga.test.mjs test/mangafire-signer.test.mjs` 21 pa
   summary: "Live check of the installed Manga tab found and fixed: stale shelf on return to Browse, missing chapter total on add, footer floating over unloaded pages, chapter switch keeping old scroll index, --stop leaving the app's Node server on 8787; reverified in the installed 1.0.12 build"
   source: "live check 2026-12-29, jar d4605915, tests 21+254 pass"
   affects: [desktop-manga-tab]
+
+- time: 2026-12-31T04:15:04
+  kind: note
+  summary: "Desktop Manga 403 (2026-12-31): in-app signer repair failed because the new chunk changed the anti-tamper probe shape; buildVendored now accepts both shapes, the vendored signer was rebuilt, and the reinstalled app serves /api/manga/trending again"
+  source: "live check 2026-12-31, tests 22 pass, installed app 1.0.13"
+  affects: [desktop-manga-tab, mangafire-signer-auto-repair]
